@@ -1,5 +1,60 @@
 # Notes
 
+<!-- mol:note:topic:gpui-preview-overrides -->
+## 2026-11-12 — Preview overrides are absorbed by Swift; the coach lives in the panel
+
+The preview's own choices sit beside the blob as `nerve.gpui.panelWidth`,
+`panelHeight`, `panelGroupMode` and `hasCompletedFirstRun`. Swift's
+`SettingsStore` absorbs all four on load and clears each key only when a write
+carries that field of its own (`PreviewOverride.replaced`, tested in the Swift
+harness), so a choice the preview made after Swift loaded survives.
+`nerve.gpui.fitPanel` has no Swift setting and stays preview-only. The
+first-run coach is a panel view (`panel::coach`), done when the blob flag OR the
+preview key is set; Try Demo is `POST /v1/demo`. The frame already carried
+`startedAt`/`endedAt` (the hub serialises `Job`), so core `JobView` reads them
+and `display::elapsed_since`/`elapsed_label` replace the panel's stand-in. The
+tray tooltip words moved to `nerve_surface_core::tooltip` (Windows breaks the
+counts down, the Mac says "N active jobs"); the Mac says offline only after the
+8 s grace, and an offline hub no longer stills the ribbon, as in Swift.
+
+<!-- mol:note:topic:gpui-preview-delivery -->
+## 2026-11-12 — The GPUI preview delivers notifications and performs row actions
+
+The preview now registers with `Notifications::Deliver` (only inside its
+bundle, where `UNUserNotificationCenter` exists), PUTs eligibility built from
+the shared blob (`enabled = authorized && !paused && any kind on`), raises every
+drained notification once with the hub id as the request identifier, and
+reports each id exactly once (a dropped completion reports undelivered). Open,
+Copy and Log plans moved from the Windows tray into `nerve_surface_core::open`
+/ `action`; a Mac adds the Terminal tab by tty (`extensions.terminal`) and
+`ssh://Host`. Settings changes from other processes arrive by polling the
+blob's bytes: KVO cannot observe `nerve.settings.v5` (dots are a key path) and
+`NSUserDefaultsDidChangeNotification` is in-process only. Both the preview and
+Nerve.app attach as `macos`; with both running the hub elects one. The draw-only
+entry below is superseded for the preview.
+
+<!-- mol:note:topic:gpui-preview -->
+## 2026-11-11 — The GPUI preview is a draw-only surface; so is tmux, and the hub knows it
+
+`crates/nerve-macos-surface` is the Rust/GPUI menu bar surface that will replace
+`Nerve.app`. Today it draws only: its reader registers with
+`Notifications::DrawOnly` (`nerve_surface_core::store`), so it never sends
+`notifications=true` and never PUTs `/v1/clients/{id}`. Settings is the native
+Swift view compiled alone with `NERVE_SETTINGS_ONLY` into `Contents/Helpers/Nerve
+Settings.app` (`nerve_settings_swiftc` in `scripts/nerve.sh`; `check.py` type-checks
+the same source set). The preview reads the shared blob `nerve.settings.v5`
+(written through `SettingsBlob.merged`) and never writes it; its own panel size
+lives in its defaults and its group mode in `nerve.gpui.panelGroupMode`, which
+Swift absorbs. Panel order comes from `panel::list::sections`; the ribbon still
+paints the hub's order and must switch to that function.
+
+**Rule**: every reader names its notification role explicitly
+(`spawn_reader(locator, path, Notifications::…, on_update)`). Draw-only surfaces
+(tmux sidebar, GPUI preview) carry a Rust test over `reader_path` that fails if
+they ever ask; this replaced the `--verify-tmux` grep, which a `false` → `true`
+flip slipped past. The hub's lease (`owner`, `surfaces`) is built from executors
+only; `watchers` still counts every connection.
+
 <!-- mol:note:topic:terminal-host -->
 ## 2026-11-03 — A terminal's machine has one name, and the hub gives it
 
@@ -176,7 +231,7 @@ Why: surfaces must be peers; the app quitting must not take state down; tmux plu
 
 **Rule**: State authority is the standalone `nerve-hub` daemon (`crates/nerve-hub`, fixed `127.0.0.1:17890`, port bind = single-instance lock). Surfaces hold a `GET /v1/stream` SSE connection as their presence token; hub self-exits ~30s after the last one drops. `JobStore` in the app is a frame-fed read-only cache (writes leave only via request sinks); notifications derive from adjacent-frame diffs incl. `departed` terminal pairs, and fire from the macOS surface only. Hook wire contract unchanged; producers never spawn the hub.
 
-**Supersedes**: in-process `IngestServer.swift` + `JobStore`-owned state semantics (deleted 2026-08-22/23, spec chain `nerve-hub` → `nerve-macos-surface-01..03` → `nerve-tmux-surface`).
+**Supersedes**: in-process `IngestServer.swift` + `JobStore`-owned state semantics (deleted 2026-08-22/23, spec chain `nerve-hub` → `nerve-macos-surface-01..03` → `nerve-tmux-surface`; those `nerve-macos-surface-*` specs are the Swift menu-bar app's, unrelated to the later GPUI crate `crates/nerve-macos-surface`).
 
 ## 2026-08-23 — Jobs on another machine: the ssh pane is the pane
 

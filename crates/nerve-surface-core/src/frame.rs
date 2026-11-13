@@ -251,6 +251,32 @@ pub struct JobExtensions {
     /// Absent on the hub's own jobs ([`crate::machine::ssh_host`]).
     #[serde(default)]
     pub ssh_host: Option<String>,
+    /// The terminal tab the agent runs in, as the hub stamped it
+    /// (`crates/nerve-hub/src/hook/build.rs`). A malformed value reads as
+    /// absent rather than costing the whole job.
+    #[serde(default, deserialize_with = "lenient")]
+    pub terminal: Option<TerminalTarget>,
+}
+
+/// `extensions.terminal`: the machine the tab is on, and its tty device.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct TerminalTarget {
+    #[serde(default)]
+    pub host: String,
+    /// The tty device, e.g. `/dev/ttys004`.
+    #[serde(default)]
+    pub terminal: String,
+}
+
+/// Read an optional field that a producer may have sent in a shape this
+/// surface does not model; a value that does not fit is `None`.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// Where a surface should send the human back to.
@@ -337,6 +363,13 @@ pub struct JobView {
 
     #[serde(default)]
     pub created_at: Option<WireTime>,
+    /// When the work began; the hub keeps it across snapshots
+    /// (`crates/nerve-hub/src/state/store.rs`).
+    #[serde(default)]
+    pub started_at: Option<WireTime>,
+    /// When the work ended; the hub stamps it if the producer did not.
+    #[serde(default)]
+    pub ended_at: Option<WireTime>,
     #[serde(default)]
     pub updated_at: Option<WireTime>,
 }

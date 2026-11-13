@@ -10,7 +10,7 @@
 //! running" never looks like "I cannot see what is running".
 
 use nerve_surface_core::palette::{self, Rgb};
-use nerve_surface_core::ribbon::length_factor;
+use nerve_surface_core::ribbon::{OFFLINE_OPACITY, length_factor};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
 
 use super::bands::Band;
@@ -35,8 +35,6 @@ const RADIUS: f32 = 1.0 / 5.0;
 const IDLE_WIDTH: f32 = 0.45;
 /// How much of the idle mark's colour survives.
 const IDLE_ALPHA: f32 = 0.55;
-/// How much of an offline stack survives.
-const OFFLINE_ALPHA: f32 = 0.40;
 
 /// Whether the taskbar this icon sits on is light or dark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +93,7 @@ pub fn render(spec: &IconSpec) -> Vec<u8> {
 }
 
 fn alpha_for(spec: &IconSpec) -> f32 {
-    if spec.offline { OFFLINE_ALPHA } else { 1.0 }
+    if spec.offline { OFFLINE_OPACITY } else { 1.0 }
 }
 
 fn draw_bands(pixmap: &mut Pixmap, size: u32, spec: &IconSpec) {

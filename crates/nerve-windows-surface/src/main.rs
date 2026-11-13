@@ -16,13 +16,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use nerve_surface_core::locate::{FileProbe, HubLocator};
-use nerve_surface_core::store::JobsStore;
+use nerve_surface_core::store::{JobsStore, Notifications};
 use nerve_surface_core::stream::stream_path;
 use nerve_windows_surface::app::App;
 use nerve_windows_surface::platform::instance::{Claim, LOCK_PORT, claim};
 use nerve_windows_surface::platform::{aumid, paths};
 
-/// The label this surface attaches under. The hub treats it as a log tag.
+/// The label this surface attaches under. The hub logs it and ranks it when it
+/// picks which surface raises a notification.
 const SURFACE: &str = "windows";
 
 /// How long an autostarted copy waits before touching the shell.
@@ -33,7 +34,7 @@ const SURFACE: &str = "windows";
 const LOGIN_SETTLE: Duration = Duration::from_secs(4);
 
 fn main() {
-    nerve_surface_core::log::init("nerve-windows");
+    nerve_surface_core::log::init("nerve-windows", env!("CARGO_CRATE_NAME"));
     let autostarted = std::env::args().any(|arg| arg == "--autostart");
     if autostarted {
         std::thread::sleep(LOGIN_SETTLE);
@@ -66,7 +67,13 @@ fn main() {
 
     let store = JobsStore::new();
     // The stream outlives any window and is never tied to one.
-    let _reader = store.clone().spawn_reader(home, stream_path(SURFACE));
+    // The tray raises toasts, so it registers as a notification executor.
+    let _reader = store.clone().spawn_reader(
+        HubLocator::new(FileProbe, home),
+        stream_path(SURFACE),
+        Notifications::Deliver,
+        || {},
+    );
 
     let settings = nerve_windows_surface::settings::Settings::load(
         &nerve_windows_surface::settings::settings_path(),

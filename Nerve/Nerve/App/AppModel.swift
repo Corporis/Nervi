@@ -14,12 +14,14 @@ public final class AppModel {
     /// Set by a host that posts notes itself (Tether). Banners go through it,
     /// and the system notification center stays the host's.
     private let hostNotify: (@MainActor (_ title: String, _ body: String) async -> Void)?
+    private let settingsOnly: Bool
     private var coach: FirstRunCoachController?
     private var started = false
 
     public init(
         surface: String = "macos",
-        hostNotify: (@MainActor (_ title: String, _ body: String) async -> Void)? = nil
+        hostNotify: (@MainActor (_ title: String, _ body: String) async -> Void)? = nil,
+        settingsOnly: Bool = false
     ) {
         let settings = SettingsStore()
         let store = JobStore()
@@ -28,7 +30,11 @@ public final class AppModel {
         self.store = store
         self.tunnels = tunnels
         self.hostNotify = hostNotify
-        self.hubClient = HubClient(store: store, surface: surface, hostDelivers: hostNotify != nil)
+        self.settingsOnly = settingsOnly
+        self.hubClient = HubClient(
+            store: store, surface: surface, hostDelivers: hostNotify != nil,
+            receivesNotifications: !settingsOnly
+        )
         self.hubProcessManager = HubProcessManager()
         store.settingsProvider = { [weak self] in
             self?.settings ?? SettingsStore()
@@ -56,6 +62,11 @@ public final class AppModel {
     public func start() {
         guard !started else { return }
         started = true
+        if settingsOnly {
+            hubClient.connect()
+            tunnels.start()
+            return
+        }
 
         let notifications = hostNotify == nil ? NotificationService(settings: settings) : nil
         self.notifications = notifications

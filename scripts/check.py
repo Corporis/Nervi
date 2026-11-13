@@ -26,6 +26,9 @@ def macos() -> None:
     run("cargo", "fmt", "--check")
     run("cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings")
     run("cargo", "test", "--workspace")
+    # The GPUI preview's Settings helper is the native Settings view compiled
+    # alone with NERVE_SETTINGS_ONLY; no Xcode target covers that build.
+    run("bash", "scripts/nerve.sh", "--typecheck-gpui-settings")
     # A green `cargo test` here says nothing about a `cfg(windows)` arm this
     # target never compiles; checking it costs no Windows machine.
     run("cargo", "check", *PORTABLE, "--all-targets", "--all-features", "--target", "x86_64-pc-windows-msvc")

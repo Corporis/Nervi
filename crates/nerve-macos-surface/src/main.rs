@@ -1,0 +1,34 @@
+#[cfg(target_os = "macos")]
+mod actions;
+#[cfg(target_os = "macos")]
+mod anchor;
+#[cfg(target_os = "macos")]
+mod app;
+#[cfg(target_os = "macos")]
+mod notifications;
+#[cfg(target_os = "macos")]
+mod observers;
+#[cfg(target_os = "macos")]
+mod panel;
+#[cfg(target_os = "macos")]
+mod panel_icons;
+#[cfg(target_os = "macos")]
+mod preferences;
+#[cfg(target_os = "macos")]
+mod ribbon;
+#[cfg(target_os = "macos")]
+mod settings_blob;
+#[cfg(target_os = "macos")]
+mod settings_watch;
+#[cfg(target_os = "macos")]
+mod terminal_tab;
+fn main() {
+    #[cfg(target_os = "macos")]
+    app::run();
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        eprintln!("The Nerve GPUI preview requires macOS.");
+        std::process::exit(1);
+    }
+}

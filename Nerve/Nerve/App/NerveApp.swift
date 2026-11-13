@@ -1,6 +1,47 @@
 import SwiftUI
 import AppKit
 
+#if NERVE_SETTINGS_ONLY
+@main
+@MainActor
+enum NerveEntry {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = SettingsAppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+private final class SettingsAppDelegate: NSObject, NSApplicationDelegate {
+    private let model = AppModel(settingsOnly: true)
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        model.start()
+        showSettings()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showSettings()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    private func showSettings() {
+        PreferencesWindowController.show(
+            store: model.store,
+            settings: model.settings,
+            tunnels: model.tunnels
+        )
+    }
+}
+
+#else
 @main
 struct NerveApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -108,3 +149,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.quit()
     }
 }
+#endif

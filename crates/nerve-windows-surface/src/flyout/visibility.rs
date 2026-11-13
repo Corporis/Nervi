@@ -1,6 +1,8 @@
 //! Focus changes arrive after viewport commands, not in the frame issuing them.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
+
+use nerve_surface_core::panel::can_reopen;
 
 #[derive(Debug, Default)]
 pub struct Visibility {
@@ -24,9 +26,7 @@ impl Visibility {
     }
 
     pub fn can_reopen(&self, now: Instant) -> bool {
-        !self
-            .hidden_at
-            .is_some_and(|at| now.duration_since(at) < Duration::from_millis(200))
+        can_reopen(self.hidden_at, now)
     }
 
     /// Ignore the old hidden window's focus state until Windows acknowledges focus.

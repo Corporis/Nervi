@@ -270,7 +270,7 @@ public final class SettingsStore {
         }
     }
 
-    /// Horizontal length scale for the menu-bar ribbon (0.5…4.0, default 1.0).
+    /// Horizontal length scale for the menu-bar ribbon (0.5…4.0, default 1.6).
     var ribbonLengthScale: Double {
         didSet {
             let clamped = Self.clampRibbonLengthScale(ribbonLengthScale)
@@ -282,7 +282,7 @@ public final class SettingsStore {
             notifyRibbonAppearance()
         }
     }
-    /// Vertical thickness of the ribbon bar in points (3…12, default 6).
+    /// Vertical thickness of the ribbon bar in points (3…12, default 7).
     var ribbonThickness: Double {
         didSet {
             let clamped = Self.clampRibbonThickness(ribbonThickness)
@@ -330,6 +330,8 @@ public final class SettingsStore {
         return UserDefaults(suiteName: suite) ?? .standard
     }()
     private let key = "nerve.settings.v5"
+    /// What this process last loaded or wrote, for `SettingsBlob.merged`.
+    private var persistedBaseline: Data?
     private var isLoading = true
 
     private func notifyRibbonAppearance() {
@@ -343,8 +345,8 @@ public final class SettingsStore {
         onNotificationSettingsChanged?()
     }
 
-    static let defaultRibbonLengthScale: Double = 1.0
-    static let defaultRibbonThickness: Double = 6.0
+    static let defaultRibbonLengthScale: Double = 1.6
+    static let defaultRibbonThickness: Double = 7.0
     static let ribbonLengthScaleRange: ClosedRange<Double> = 0.5...4.0
     static let ribbonThicknessRange: ClosedRange<Double> = 3...12
 
@@ -440,11 +442,35 @@ public final class SettingsStore {
                   let p = try? JSONDecoder().decode(PersistedV3.self, from: data) {
             applyV3(p)
         }
+        absorbPreviewOverrides()
 
         // Do not sticky-persist system Reduce Motion into prefs — that once forced
         // animations off forever with no UI to reverse it. Live check only below.
         isLoading = false
         persist()
+    }
+
+    /// The GPUI preview's choices win over the blob. The first `persist`
+    /// writes them into it and clears their keys (``PreviewOverride``).
+    private func absorbPreviewOverrides() {
+        switch defaults.integer(forKey: PreviewOverride.panelGroupMode.rawValue) {
+        case 1: panelGroupMode = .priority
+        case 2: panelGroupMode = .status
+        case 3: panelGroupMode = .machine
+        default: break
+        }
+        if let width = defaults.object(forKey: PreviewOverride.panelWidth.rawValue) as? NSNumber {
+            panelWidth = Self.clampPanelWidth(width.doubleValue)
+        }
+        if let height = defaults.object(forKey: PreviewOverride.panelHeight.rawValue) as? NSNumber {
+            panelHeight = Self.clampPanelHeight(height.doubleValue)
+        }
+        // The preview's coach is this app's coach: Nerve.app must not show
+        // it again (`AppModel.presentCoachIfNeeded`).
+        if defaults.bool(forKey: PreviewOverride.hasCompletedFirstRun.rawValue) {
+            hasCompletedFirstRun = true
+            hasSeenCoachMarks = true
+        }
     }
 
     private func apply(_ p: Persisted) {
@@ -648,9 +674,18 @@ public final class SettingsStore {
             panelHeight: panelHeight,
             machines: nil
         )
-        if let data = try? JSONEncoder().encode(value) {
-            defaults.set(data, forKey: key)
-        }
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        // Other processes share this blob and never reload it: write only
+        // what changed here, on top of what is stored now.
+        let replaced = PreviewOverride.replaced(current: data, baseline: persistedBaseline)
+        defaults.set(
+            SettingsBlob.merged(current: data, baseline: persistedBaseline, stored: defaults.data(forKey: key)),
+            forKey: key
+        )
+        persistedBaseline = data
+        // A preview key outranks the blob when the preview loads, so it goes
+        // only when this write carries the field that replaces it.
+        for override in replaced { defaults.removeObject(forKey: override.rawValue) }
     }
 
     /// Prefs written to `UserDefaults`.

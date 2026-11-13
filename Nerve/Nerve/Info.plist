@@ -20,6 +20,40 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>TetherCompanionPlugin</key>
+	<string>app.nerve.tether</string>
+	<key>TetherCompanionExecutable</key>
+	<string>nerve-hub</string>
+	<key>TetherPublicSettingsKey</key>
+	<string>nerve.settings.v5</string>
+	<key>TetherPublicSettingsFields</key>
+	<array>
+		<string>hideWhenIdle</string>
+		<string>animationsEnabled</string>
+		<string>respectSystemReduceMotion</string>
+		<string>ribbonMotionStyle</string>
+		<string>statusColors</string>
+		<string>ribbonLengthScale</string>
+		<string>ribbonThickness</string>
+		<string>ribbonRootsOnly</string>
+		<string>panelGroupMode</string>
+		<string>panelMemberVisibility</string>
+		<string>panelColumns</string>
+		<string>notificationsPaused</string>
+		<string>notifyRequired</string>
+		<string>notifyUrgent</string>
+		<string>notifyFailure</string>
+		<string>notifyUnresponsive</string>
+		<string>notifyLongSuccess</string>
+		<string>notifyTurnComplete</string>
+		<string>notificationSoundEnabled</string>
+		<string>longTaskSuccessThresholdSeconds</string>
+		<string>mutedSourceIds</string>
+		<string>mutedProjectIds</string>
+		<string>dndEnabled</string>
+		<string>dndStartMinutes</string>
+		<string>dndEndMinutes</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

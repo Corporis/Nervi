@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use eframe::{App as EframeApp, CreationContext, Frame};
 use egui::{Context, ViewportCommand};
+use nerve_surface_core::action::{RowAction, perform};
+use nerve_surface_core::notify::NotificationPreferences;
 use nerve_surface_core::store::JobsStore;
 use time::OffsetDateTime;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -22,7 +24,6 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::actions::clipboard::SystemClipboard;
 use crate::actions::shell::SystemOpener;
-use crate::actions::{self};
 use crate::flyout::anchor::{Rect, place_scaled};
 use crate::flyout::view::{PanelAction, PanelState};
 use crate::flyout::visibility::Visibility;
@@ -161,8 +162,14 @@ impl App {
 
     /// Ask the policy whether this frame is worth interrupting for.
     fn notify(&mut self) {
-        self.store.configure_notifications(serde_json::json!({"enabled":self.settings.toasts_enabled,"sound":self.settings.toast_sound,
-            "floor":match self.settings.toast_floor { nerve_surface_core::frame::AttentionLevel::Urgent => 4, nerve_surface_core::frame::AttentionLevel::Required => 3, _ => 2 }}));
+        self.store.configure_notifications(
+            NotificationPreferences {
+                enabled: self.settings.toasts_enabled,
+                sound: self.settings.toast_sound,
+                ..NotificationPreferences::default()
+            }
+            .with_floor(self.settings.toast_floor),
+        );
         for event in self.store.drain_notifications() {
             let delivered = self.toaster.show(&crate::notify::policy::Toast {
                 title: event.title,
@@ -222,7 +229,8 @@ impl App {
             PanelAction::Open(id) => {
                 let snapshot = self.store.snapshot();
                 if let Some(job) = snapshot.jobs.iter().find(|job| job.id == id) {
-                    let outcome = actions::perform(job, &SystemOpener, &mut SystemClipboard);
+                    let outcome =
+                        perform(job, RowAction::Open, &SystemOpener, &mut SystemClipboard);
                     self.note = Some((outcome.message, Instant::now()));
                     // Taking the user somewhere means getting out of the way.
                     if outcome.opened {
@@ -233,7 +241,8 @@ impl App {
             PanelAction::Copy(id) => {
                 let snapshot = self.store.snapshot();
                 if let Some(job) = snapshot.jobs.iter().find(|job| job.id == id) {
-                    let outcome = actions::copy(job, &mut SystemClipboard);
+                    let outcome =
+                        perform(job, RowAction::Copy, &SystemOpener, &mut SystemClipboard);
                     self.note = Some((outcome.message, Instant::now()));
                 }
             }

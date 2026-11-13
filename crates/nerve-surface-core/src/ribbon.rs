@@ -17,6 +17,13 @@ const MIN_HIGH: f32 = 0.12;
 /// The smallest share a finished-well status may have.
 const MIN_SUCCESS: f32 = 0.10;
 
+/// How much of the last snapshot's ribbon survives while the hub is away.
+///
+/// A retained snapshot is not live state: every surface keeps its shape and
+/// fades it by this much — the macOS ribbon, the Windows tray icon and its
+/// flyout strip alike.
+pub const OFFLINE_OPACITY: f32 = 0.40;
+
 /// One band of colour, and how much of the whole it occupies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Run {

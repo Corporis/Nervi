@@ -13,6 +13,7 @@
 //! an OS. That is what lets the same status rules be verified on a Mac and run
 //! on Windows.
 
+pub mod action;
 pub mod display;
 pub mod filter;
 pub mod frame;
@@ -25,7 +26,9 @@ pub mod locate;
 pub mod log;
 pub mod machine;
 pub mod notify;
+pub mod open;
 pub mod palette;
+pub mod panel;
 pub mod ribbon;
 pub mod sort;
 pub mod status;
@@ -34,3 +37,4 @@ pub mod stream;
 pub mod tally;
 #[cfg(feature = "testkit")]
 pub mod testkit;
+pub mod tooltip;

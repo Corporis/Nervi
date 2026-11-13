@@ -18,7 +18,6 @@ pub struct SurfaceRoster {
 }
 
 struct Inner {
-    names: HashMap<u64, String>,
     policy: NotifyPolicy,
     clients: HashMap<u64, Client>,
     preferences: HashMap<String, ClientPreferences>,
@@ -30,7 +29,6 @@ impl SurfaceRoster {
         Self {
             presence: Presence::new(),
             inner: Arc::new(Mutex::new(Inner {
-                names: HashMap::new(),
                 policy: NotifyPolicy::Single,
                 clients: HashMap::new(),
                 preferences: HashMap::new(),
@@ -60,8 +58,7 @@ impl SurfaceRoster {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let others = {
             let mut inner = self.lock();
-            let others = inner.names.len();
-            inner.names.insert(id, label.clone());
+            let others = inner.clients.len();
             let instance = if instance.is_empty() {
                 format!("connection-{id}")
             } else {
@@ -96,10 +93,19 @@ impl SurfaceRoster {
     }
 
     /// The lease the next frame (and `/v1/health`) should carry.
+    ///
+    /// `watchers` counts every connection. `surfaces` and the owner come from
+    /// the executors only — the connections [`Self::targets`] may pick — so
+    /// Settings never names a draw-only surface as the one that notifies.
     pub fn lease(&self) -> NotifyLease {
         let inner = self.lock();
-        let watchers = inner.names.len();
-        let surfaces: Vec<String> = inner.names.values().cloned().collect();
+        let watchers = inner.clients.len();
+        let surfaces: Vec<String> = inner
+            .clients
+            .values()
+            .filter(|client| client.capable)
+            .map(|client| client.surface.clone())
+            .collect();
         NotifyLease::from_connections(inner.policy, watchers, surfaces)
     }
 
@@ -280,9 +286,8 @@ impl Drop for RosterGuard {
     fn drop(&mut self) {
         let remaining = {
             let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-            inner.names.remove(&self.id);
             inner.clients.remove(&self.id);
-            inner.names.len()
+            inner.clients.len()
         };
         tracing::info!(surface = self.label.as_str(), remaining, "surface detached");
         // Count first, then the frame: a surface that just left must not

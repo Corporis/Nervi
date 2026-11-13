@@ -1,11 +1,13 @@
 //! Who may raise an OS notification for this hub.
 //!
 //! Surfaces still fire locally (the hub has no notification identity). What
-//! this module owns is the *lease*: given the connected surface labels and a
-//! policy, which one of them is allowed to interrupt. `All` is the old
-//! behaviour — every surface that has notifications on may fire, and two on
-//! one machine both will. `Single` (the default) elects one owner so the
-//! macOS menu bar and the VS Code extension do not both banner the same Ask.
+//! this module owns is the *lease*: given the labels of the connections that
+//! registered as notification executors and a policy, which one of them is
+//! allowed to interrupt. A draw-only connection counts as a watcher and is
+//! never a candidate. `All` is the old behaviour — every surface that has
+//! notifications on may fire, and two on one machine both will. `Single` (the
+//! default) elects one owner so the macOS menu bar and the VS Code extension
+//! do not both banner the same Ask.
 //!
 //! The preference order is the native interrupt surfaces first, then the
 //! in-app ones. A missing label falls through to lexicographic order so a
@@ -50,8 +52,10 @@ impl NotifyPolicy {
 ///
 /// The macOS menu bar speaks UserNotifications; Windows the tray toast.
 /// Tether raises a host note (a system banner when the app is in the
-/// background). VS Code and tmux interrupt inside their own UI. Prefer the
-/// menu bar when it is connected, so a terminal note does not win over it.
+/// background). VS Code interrupts inside its own UI. Only executors are
+/// ranked, so a label here is never a target on its own: the tmux sidebar
+/// and the GPUI preview draw and do not register as executors. Prefer the
+/// menu bar when it is connected.
 pub(crate) const PREFER: &[&str] = &["macos", "windows", "tether", "vscode", "tmux"];
 
 /// The lease one frame (or `/v1/health`) carries.
@@ -75,7 +79,8 @@ impl NotifyLease {
         }
     }
 
-    /// Build the lease from the live connection set.
+    /// Build the lease: every connection counts as a watcher, `surfaces` are
+    /// the executors' labels.
     pub fn from_connections(
         policy: NotifyPolicy,
         watchers: usize,

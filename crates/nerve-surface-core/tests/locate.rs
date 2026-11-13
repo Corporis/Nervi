@@ -126,6 +126,43 @@ fn test_a_hit_stops_the_search() {
     assert_eq!(asked, vec![first()]);
 }
 
+// ── A bundled fallback ──────────────────────────────────────────────────────
+
+fn bundled() -> PathBuf {
+    PathBuf::from("/bundle/Contents/MacOS").join(BINARY)
+}
+
+fn locate_with_fallback(
+    executable: &[PathBuf],
+    on_path: Option<PathBuf>,
+) -> (Option<PathBuf>, Vec<PathBuf>) {
+    let (probe, asked) = FakeProbe::new(executable, on_path);
+    let found = HubLocator::with_fixed_directories(probe, HOME, install_dirs())
+        .with_fallback("/bundle/Contents/MacOS")
+        .locate();
+    let asked = asked.borrow().clone();
+    (found, asked)
+}
+
+/// An installed hub, even one only `PATH` finds, outranks the bundled copy.
+#[test]
+fn test_an_installed_hub_outranks_the_fallback() {
+    let (found, asked) = locate_with_fallback(&[bundled()], Some(from_path()));
+
+    assert_eq!(found, Some(from_path()));
+    assert_eq!(asked, vec![first(), second(), cargo()]);
+}
+
+/// The fallback is asked once, last, and only when everything else missed.
+#[test]
+fn test_the_fallback_is_the_last_resort() {
+    let (found, asked) = locate_with_fallback(&[bundled()], None);
+
+    assert_eq!(found, Some(bundled()));
+    assert_eq!(asked, vec![first(), second(), cargo(), bundled()]);
+    assert_eq!(locate_with_fallback(&[], None).0, None);
+}
+
 // ── What each platform really searches ──────────────────────────────────────
 
 #[cfg(unix)]

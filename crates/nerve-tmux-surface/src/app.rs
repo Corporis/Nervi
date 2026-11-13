@@ -17,7 +17,8 @@ use crate::state::AppState;
 use crate::tmux;
 use crate::ui;
 use nerve_surface_core::frame::JobView;
-use nerve_surface_core::store::JobsStore;
+use nerve_surface_core::locate::{FileProbe, HubLocator};
+use nerve_surface_core::store::{JobsStore, Notifications};
 
 const FILTER_ROW: u16 = 0;
 const DOUBLE_CLICK_MS: u128 = 400;
@@ -28,11 +29,19 @@ const WHEEL_LINES: i32 = 2;
 /// Input and a new hub frame still draw immediately; between those the loop
 /// only polls. Five ratatui passes a second was the whole CPU of a quiet pane.
 const IDLE_REDRAW: Duration = Duration::from_secs(1);
+/// The sidebar draws and never raises a notification, so it must not
+/// register as an executor: the hub would elect it and the note would be lost.
+const READER_NOTIFICATIONS: Notifications = Notifications::DrawOnly;
 
 pub fn run(bottom_height: u16, home: PathBuf) -> io::Result<()> {
     let store = JobsStore::new();
     store.fetch_from_hub();
-    let _reader = store.clone().spawn_reader(home, crate::stream::STREAM_PATH);
+    let _reader = store.clone().spawn_reader(
+        HubLocator::new(FileProbe, home),
+        crate::stream::STREAM_PATH,
+        READER_NOTIFICATIONS,
+        || {},
+    );
     let mut state = AppState::new(store, bottom_height);
     let mut stdout = io::stdout();
     crossterm::terminal::enable_raw_mode()?;
@@ -244,4 +253,18 @@ fn jump_to_job(state: &mut AppState, terminal: &mut Tui, job: &JobView) -> io::R
         JumpResult::TmuxPane | JumpResult::Failed => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::READER_NOTIFICATIONS;
+    use nerve_surface_core::store::reader_path;
+
+    /// The hub elects only executors; a sidebar that registered as one would
+    /// swallow the notifications routed to it.
+    #[test]
+    fn the_sidebar_reader_never_registers_as_a_notification_executor() {
+        let path = reader_path(crate::stream::STREAM_PATH, "client-1", READER_NOTIFICATIONS);
+        assert!(!path.contains("notifications="), "{path}");
+    }
 }

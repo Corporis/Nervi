@@ -165,16 +165,15 @@ impl Hub {
         })
     }
 
-    /// One long-lived `GET`, answered as the events it carries.
-    ///
-    /// Holding the returned stream open is what keeps the connection — and
-    /// therefore the hub's refcount — alive.
+    /// One request with a JSON body. Anything but a 2xx is an error.
     pub fn send_json(
         &self,
         path: &str,
         method: reqwest::Method,
-        value: &serde_json::Value,
+        value: &impl serde::Serialize,
     ) -> Result<(), HubError> {
+        let body =
+            serde_json::to_string(value).map_err(|error| HubError::Broken(error.to_string()))?;
         let t = self.transport()?;
         let url = format!("{}{path}", self.base);
         t.runtime.block_on(async {
@@ -182,7 +181,7 @@ impl Hub {
                 .client
                 .request(method, url)
                 .header("Content-Type", "application/json")
-                .body(value.to_string())
+                .body(body)
                 .timeout(REQUEST_TIMEOUT)
                 .send()
                 .await?;
@@ -193,6 +192,10 @@ impl Hub {
         })
     }
 
+    /// One long-lived `GET`, answered as the events it carries.
+    ///
+    /// Holding the returned stream open is what keeps the connection — and
+    /// therefore the hub's refcount — alive.
     pub fn open(&self, path: &str) -> Result<HubEvents, HubError> {
         let transport = Arc::clone(self.transport()?);
         let url = format!("{}{path}", self.base);

@@ -564,10 +564,12 @@ async fn test_the_surface_label_does_not_change_the_frame() {
         .await;
     let plain = SseClient::connect(address, "").await.frame().await;
 
-    // `?surface=` names the notify lease. It never filters jobs.
+    // `?surface=` names the connection for the notify lease. It never filters
+    // jobs. A draw-only connection is a watcher, not a notify candidate.
     assert_eq!(labelled["jobs"], plain["jobs"]);
     assert_eq!(labelled["departed"], plain["departed"]);
-    assert_eq!(labelled["notify"]["surfaces"], json!(["tmux"]));
+    assert_eq!(labelled["notify"]["watchers"], 1);
+    assert_eq!(labelled["notify"]["surfaces"], json!([]));
 }
 
 // ════════════════════════════════════════════════════════════════════════════

@@ -6,12 +6,12 @@
 
 use nerve_surface_core::sort::compare_jobs;
 use nerve_surface_core::store::JobsSnapshot;
+use nerve_surface_core::tooltip::{self, Counts, Offline};
 use time::OffsetDateTime;
 
 use super::bands::stack;
 use super::icon::{IconSpec, Theme};
 use super::signature::{self, Signature};
-use super::tooltip::{self, Offline};
 
 /// Everything the shell needs to be told, plus the gate on telling it.
 pub struct View {
@@ -49,7 +49,7 @@ pub fn of(
         tooltip: snapshot
             .error
             .clone()
-            .unwrap_or_else(|| tooltip::render(&tally, top, offline)),
+            .unwrap_or_else(|| tooltip::render(Counts::Breakdown(&tally), top, offline)),
         icon: IconSpec {
             size,
             bands,

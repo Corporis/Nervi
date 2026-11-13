@@ -205,3 +205,20 @@ fn turn_complete_fires_once_per_turn_only_for_surfaces_that_ask() {
     );
     assert_eq!(next.len(), 1);
 }
+
+#[test]
+fn the_lease_names_only_connections_that_deliver() {
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    let _preview = roster.subscribe_client("macos", "preview", false);
+    let _sidebar = roster.subscribe_client("tmux", "sidebar", false);
+    let lease = roster.lease();
+    assert_eq!(lease.watchers, 2);
+    assert!(lease.surfaces.is_empty());
+    assert_eq!(lease.owner, None);
+
+    let _editor = roster.subscribe_client("vscode", "editor", true);
+    let lease = roster.lease();
+    assert_eq!(lease.watchers, 3);
+    assert_eq!(lease.surfaces, ["vscode"]);
+    assert_eq!(lease.owner.as_deref(), Some("vscode"));
+}

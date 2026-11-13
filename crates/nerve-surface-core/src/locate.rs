@@ -55,6 +55,7 @@ pub struct HubLocator<P: BinaryProbe> {
     probe: P,
     home: PathBuf,
     fixed: Vec<PathBuf>,
+    fallback: Option<PathBuf>,
 }
 
 impl<P: BinaryProbe> HubLocator<P> {
@@ -73,6 +74,19 @@ impl<P: BinaryProbe> HubLocator<P> {
             probe,
             home: home.into(),
             fixed,
+            fallback: None,
+        }
+    }
+
+    /// Also look in `directory`, after everything else has missed.
+    ///
+    /// For a binary that ships with a surface but must never outrank an
+    /// installed one — the GPUI preview bundles a debug hub inside `target/`,
+    /// which the next build deletes.
+    pub fn with_fallback(self, directory: impl Into<PathBuf>) -> Self {
+        Self {
+            fallback: Some(directory.into()),
+            ..self
         }
     }
 
@@ -88,7 +102,10 @@ impl<P: BinaryProbe> HubLocator<P> {
         if self.probe.is_executable(&cargo) {
             return Some(cargo);
         }
-        self.probe.on_path(BINARY)
+        self.probe.on_path(BINARY).or_else(|| {
+            let bundled = self.fallback.as_ref()?.join(BINARY);
+            self.probe.is_executable(&bundled).then_some(bundled)
+        })
     }
 }
 

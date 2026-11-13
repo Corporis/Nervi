@@ -5,9 +5,9 @@
 
 ## What this repo is
 
-**Nerve** — agent/job status for your machines. Hooks push jobs over loopback HTTP to the **`nerve-hub` daemon** (`127.0.0.1:17890`, state authority); peer **surfaces** render it: the macOS menu-bar app, the tmux plugin, the VS Code extension, and the Windows tray. Nerve does **not** run agents.
+**Nerve** — agent/job status for your machines. Hooks push jobs over loopback HTTP to the **`nerve-hub` daemon** (`127.0.0.1:17890`, state authority); peer **surfaces** render it: the macOS menu-bar app, the tmux plugin, the VS Code extension, the Windows tray, and the macOS GPUI preview (the Rust surface that will replace the menu-bar app). Nerve does **not** run agents.
 
-Stack: `nerve-hub` + tmux helper (Rust, `crates/`), SwiftUI menu-bar app (`Nerve/`), tmux plugin entry (`surfaces/tmux/`), marketplace hooks (`plugins/nerve/` — Claude Node, Codex Python, Grok HTTP), Rsbuild React site + handbook (`index/`).
+Stack: `nerve-hub` + tmux helper + Windows tray + GPUI preview (Rust, `crates/`), SwiftUI menu-bar app (`Nerve/`), tmux plugin entry (`surfaces/tmux/`), marketplace hooks (`plugins/nerve/` — Claude Node, Codex Python, Grok HTTP), Rsbuild React site + handbook (`index/`).
 
 ## Where things live
 
@@ -16,6 +16,7 @@ Stack: `nerve-hub` + tmux helper (Rust, `crates/`), SwiftUI menu-bar app (`Nerve
 | State hub daemon | `crates/nerve-hub/` (ingest contract, SSE frames, resident lifecycle) |
 | macOS app (surface) | `Nerve/Nerve/` (App, Models, Store, Services incl. `Services/Hub/`, UI) |
 | macOS UI package | `surfaces/macos/` (used by the menu-bar app) |
+| macOS GPUI preview | `crates/nerve-macos-surface/` (+ Settings helper built from `Nerve/Nerve/` with `NERVE_SETTINGS_ONLY`) |
 | Tether surface | `surfaces/tether/` (native plugin) · `surfaces/tether-web/` (web plugin package) |
 | Tether tests | `testing/tether/` (model and host integration) |
 | tmux surface | `surfaces/tmux/` (TPM entry) + `crates/nerve-tmux-surface/` (helper) |
@@ -46,6 +47,9 @@ cd index && npm run dev   # http://localhost:3000/docs
 python3 scripts/check.py                            # what a commit runs: the CI job for this host
 ./scripts/nerve.sh --help                           # dev launcher (explicit flags only)
 ./scripts/nerve.sh --run                            # build + open Nerve.app
+./scripts/nerve.sh --gpui                           # build + open the macOS GPUI preview
+./scripts/nerve.sh --build-gpui                     # build the GPUI preview bundle only
+./scripts/nerve.sh --typecheck-gpui-settings        # type-check its Settings helper (check.py runs it)
 ./scripts/nerve.sh --build --tmux --tmux-reload     # install tmux surface + reload
 ./scripts/nerve.sh --demo                           # POST demo fixture (hub must be up)
 cargo test --workspace                              # hub (incl. hook mapper) + tmux-surface tests
@@ -71,12 +75,16 @@ node scripts/capture-vscode-surface.mjs             # capture the VS Code surfac
 7. **Surfaces consume protocol v2** — `/v1/frame` and SSE publish `protocolVersion`, hub identity, monotonic revision, jobs, departed, authoritative display/order/summary, machine states and connection-targeted notifications. `/v1/jobs` uses the same projection. No surface lifecycle, classification, business deduplication, notification election or SSH execution. UI search/filter/selection/layout may only change presentation. Hub notification routing uses instance + connection identity, Ask escalation, 120-second deduplication and single/all policy (macOS, Windows, Tether, VS Code, tmux priority). Send at most once; never replay on reconnect. Old protocols require an upgrade.
 8. **Public docs** — edit `index/src/docs/content.ts` (and site UI), not a repo `docs/` folder. Keep root/plugin READMEs as short pointers.
 
+## macOS GPUI preview
+
+`crates/nerve-macos-surface/` will replace `Nerve.app`, so it follows every surface rule above. It reads the shared settings blob (`nerve.settings.v5`, written only through `SettingsBlob.merged` by Nerve.app and Nerve Settings) and never writes it. Its own choices sit beside the blob in the `app.nerve.Nerve` suite: `nerve.gpui.panelWidth`, `nerve.gpui.panelHeight`, `nerve.gpui.panelGroupMode` and `nerve.gpui.hasCompletedFirstRun` (read over the blob's field; Nerve.app and Nerve Settings absorb each into the blob and clear it — `PreviewOverride` in `Persistence.swift`), and `nerve.gpui.fitPanel`, which has no Swift setting and stays the preview's. `nerve.gpui.notificationPermissionExplained` is in its own domain (`app.nerve.Nerve.GPUI`). Its first-run coach is drawn in the panel. It re-reads the blob when its bytes change (`settings_watch`: 400 ms while the helper is open, 2 s otherwise), because nothing cross-process notifies of a change. Settings is a separate helper app (`Contents/Helpers/Nerve Settings.app`), the native Settings view compiled with `NERVE_SETTINGS_ONLY` from the source set in `nerve_settings_swiftc` (`scripts/nerve.sh`). It delivers OS notifications (`Notifications::Deliver` when a `UNUserNotificationCenter` exists, i.e. inside the bundle) and performs only Open/Focus, Copy and Log (`nerve_surface_core::action`; declared control kinds are never performed). It attaches with the same `macos` label as Nerve.app, so with both running the hub elects one of them to notify. Panel order comes from `panel::list::sections`.
+
 ## Default workflow
 
 1. Product copy / API handbook → `index/src/docs/content.ts` (+ pages under `src/pages/`)
 2. Hook lifecycle → `plugins/nerve/hooks/nerve.js` (Claude) · `nerve.py` (Codex) · hub `/v1/hook` for every producer
 3. State semantics / ingest contract → `crates/nerve-hub/` (hub contract and lifecycle tests guard it)
-4. App UI / surface glue → `Nerve/Nerve/`; tmux surface → `surfaces/tmux/` + `crates/nerve-tmux-surface/`; VS Code surface → `vsc-ext/`; Windows tray → `crates/nerve-windows-surface/`
+4. App UI / surface glue → `Nerve/Nerve/`; tmux surface → `surfaces/tmux/` + `crates/nerve-tmux-surface/`; VS Code surface → `vsc-ext/`; Windows tray → `crates/nerve-windows-surface/`; GPUI preview → `crates/nerve-macos-surface/`
 5. Capture decisions → `.claude/notes/notes.md`
 
 <!-- nerve:harness:managed end -->

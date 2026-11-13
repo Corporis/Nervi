@@ -6,20 +6,10 @@
 
 use std::path::Path;
 
-/// Somewhere a target can be opened. A trait so [`super::open::plan`]'s whole
-/// decision table can be driven in a test without opening anything.
-pub trait ShellOpener {
-    /// A URL whose app resolves it, such as `vscode://file/C:/work`.
-    fn open_url(&self, url: &str) -> bool;
-    /// Open a directory in the file manager.
-    ///
-    /// Opened rather than revealed: `reveal` selects an entry inside its
-    /// parent, and a job's location is the directory the work is happening in,
-    /// not a file to point at.
-    fn open_path(&self, path: &Path) -> bool;
-}
+use nerve_surface_core::action::ShellOpener;
 
-/// The real OS.
+/// The real OS. It reaches no terminal tab and no `ssh://` handler, so Open
+/// is the location plan alone.
 #[derive(Debug, Default)]
 pub struct SystemOpener;
 
@@ -28,27 +18,9 @@ impl ShellOpener for SystemOpener {
         opener::open(url).is_ok()
     }
 
+    /// Opened rather than revealed: a job's location is the directory the
+    /// work is happening in, not a file to point at.
     fn open_path(&self, path: &Path) -> bool {
         opener::open(path).is_ok()
-    }
-}
-
-/// Records instead of opening.
-#[derive(Debug, Default)]
-pub struct RecordingOpener {
-    pub opened: std::cell::RefCell<Vec<String>>,
-}
-
-impl ShellOpener for RecordingOpener {
-    fn open_url(&self, url: &str) -> bool {
-        self.opened.borrow_mut().push(format!("url:{url}"));
-        true
-    }
-
-    fn open_path(&self, path: &Path) -> bool {
-        self.opened
-            .borrow_mut()
-            .push(format!("path:{}", path.display()));
-        true
     }
 }

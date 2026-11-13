@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/nerve-hub",
+    "crates/nerve-macos-surface",
     "crates/nerve-platform",
     "crates/nerve-surface-core",
     "crates/nerve-tmux-surface",
@@ -20,10 +21,15 @@ repository = "https://github.com/RoyKid/nerve"
 [workspace.lints.rust]
 # nerve-hub is a network daemon on loopback; nothing here needs `unsafe`.
 #
-# `forbid` cannot be relaxed by an inner `#[allow]`, so the one crate that must
-# call Win32 — `crates/nerve-platform`, for the Windows process probe — opts out
-# of `[lints] workspace = true` and restates these lints with `deny`. It is the
-# only exception; add lints in both places.
+# `forbid` cannot be relaxed by an inner `#[allow]`, so the two crates that call
+# the OS directly opt out of `[lints] workspace = true`, restate these lints
+# with `deny`, and allow `unsafe_code` only where they must:
+# - `crates/nerve-platform`: the process probes (Win32 `OpenProcess` /
+#   `GetExitCodeProcess`, macOS `proc_pidinfo`) in `src/pid/`.
+# - `crates/nerve-macos-surface`: the notification delegate
+#   (`notifications/center.rs`), block observers (`observers.rs`) and
+#   NSAppleScript (`terminal_tab.rs`).
+# Those are the only exceptions; add lints here and in both crates.
 unsafe_code = "forbid"
 
 # Release binaries ship inside the macOS app bundle, so size matters as

@@ -162,12 +162,33 @@ async fn test_dropping_macos_hands_the_lease_to_vscode() {
     let runtime = runtime();
     let address = serve(&runtime).await;
 
-    let macos = SseClient::connect(address, "?surface=macos").await;
-    let mut vscode = SseClient::connect(address, "?surface=vscode").await;
+    let macos =
+        SseClient::connect(address, "?surface=macos&instanceId=mac&notifications=true").await;
+    let mut vscode = SseClient::connect(
+        address,
+        "?surface=vscode&instanceId=code&notifications=true",
+    )
+    .await;
     let _ = vscode.until(|frame| frame["notify"]["watchers"] == 2).await;
     drop(macos);
     let frame = vscode
         .until(|frame| frame["notify"]["owner"] == "vscode" && frame["notify"]["watchers"] == 1)
         .await;
     assert_eq!(frame["notify"]["owner"], "vscode");
+}
+
+#[tokio::test]
+async fn test_a_draw_only_menu_bar_is_never_the_owner() {
+    let runtime = runtime();
+    let address = serve(&runtime).await;
+
+    let _preview = SseClient::connect(address, "?surface=macos").await;
+    let mut vscode = SseClient::connect(
+        address,
+        "?surface=vscode&instanceId=code&notifications=true",
+    )
+    .await;
+    let frame = vscode.until(|frame| frame["notify"]["watchers"] == 2).await;
+    assert_eq!(frame["notify"]["owner"], "vscode");
+    assert_eq!(frame["notify"]["surfaces"], serde_json::json!(["vscode"]));
 }

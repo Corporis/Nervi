@@ -463,7 +463,7 @@ struct PreferencesView: View {
                                 }
                             ),
                             in: SettingsStore.ribbonLengthScaleRange,
-                            step: 0.25
+                            step: 0.1
                         )
                         .accessibilityLabel("Ribbon length")
                         .accessibilityValue(ribbonLengthLabel)

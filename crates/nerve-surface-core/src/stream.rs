@@ -65,6 +65,18 @@ pub enum StreamError {
     Broken(String),
 }
 
+/// What a panel can show the user: no enum names, no `Debug` quoting.
+impl std::fmt::Display for StreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreachable => f.write_str("Nerve hub is not reachable"),
+            Self::Broken(reason) => write!(f, "Hub stream broke: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for StreamError {}
+
 /// One long-lived `GET /v1/stream?surface=tmux`.
 pub trait FrameSource {
     /// Open the connection.

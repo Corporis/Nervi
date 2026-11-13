@@ -1,0 +1,35 @@
+[package]
+name = "nerve-macos-surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+async-channel = "2.5"
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+nerve-surface-core = { path = "../nerve-surface-core" }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSAppleEventDescriptor", "NSAppleScript", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFormatter", "NSNotification", "NSOperation", "NSString", "NSTimeZone", "NSURL", "NSUserDefaults", "NSValue"] }
+# OS notifications: the version the lock already carries for objc2 0.6.
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = "0.3"
+tracing = "0.1"
+tray-icon = { version = "0.25.1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Hub-projected job fixtures for the panel list tests.
+nerve-surface-core = { path = "../nerve-surface-core", features = ["testkit"] }
+
+# The workspace forbids `unsafe`. A notification delegate, block observers
+# and NSAppleScript need a little, so this crate restates the workspace lint as
+# `deny` and allows `unsafe_code` only in the modules that call them
+# (`notifications::center`, `observers`, `terminal_tab`), with SAFETY notes.
+[lints.rust]
+unsafe_code = "deny"

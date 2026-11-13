@@ -1,6 +1,5 @@
 //! Hub job store — one SSE reader thread, many TUI readers.
 
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
@@ -8,7 +7,7 @@ use crate::frame::{Frame, JobView};
 use crate::hub::Hub;
 use crate::launch::{DetachedSpawner, HttpHealth, HubLauncher};
 use crate::locate::{FileProbe, HubLocator};
-use crate::notify::NotifyLease;
+use crate::notify::{NotificationPreferences, NotifyLease};
 use crate::stream::{Backoff, FrameSource, HubFrameSource};
 
 #[derive(Clone, Debug, Default)]
@@ -28,7 +27,17 @@ pub struct JobsStore {
     inner: Arc<RwLock<Arc<JobsSnapshot>>>,
     instance_id: Arc<String>,
     notifications: Arc<Mutex<Vec<crate::frame::HubNotification>>>,
-    preferences: Arc<Mutex<serde_json::Value>>,
+    preferences: Arc<Mutex<NotificationPreferences>>,
+}
+
+/// Whether a surface executes the notifications the hub routes to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notifications {
+    /// The surface raises what the hub sends it, so the hub may elect it.
+    Deliver,
+    /// The surface only draws. It never registers as an executor, so the hub
+    /// can never route a notification to a connection that would drop it.
+    DrawOnly,
 }
 
 impl JobsStore {
@@ -41,7 +50,7 @@ impl JobsStore {
                 time::OffsetDateTime::now_utc().unix_timestamp_nanos()
             )),
             notifications: Arc::default(),
-            preferences: Arc::new(Mutex::new(serde_json::json!({"enabled":false}))),
+            preferences: Arc::new(Mutex::new(NotificationPreferences::default())),
         }
     }
 
@@ -122,24 +131,25 @@ impl JobsStore {
     pub fn drain_notifications(&self) -> Vec<crate::frame::HubNotification> {
         std::mem::take(&mut *self.notifications.lock().unwrap())
     }
-    pub fn configure_notifications(&self, value: serde_json::Value) {
+    /// Tell the hub what this delivering surface notifies for, once per change.
+    pub fn configure_notifications(&self, value: NotificationPreferences) {
         let mut preferences = self.preferences.lock().unwrap();
         if *preferences == value {
             return;
         }
         *preferences = value.clone();
-        let path = format!("/v1/clients/{}", self.instance_id);
-        std::thread::spawn(move || {
-            let _ = Hub::loopback().send_json(&path, reqwest::Method::PUT, &value);
-        });
+        let instance_id = Arc::clone(&self.instance_id);
+        std::thread::spawn(move || put_preferences(&instance_id, &value));
     }
     pub fn notification_result(&self, id: String, delivered: bool) {
         std::thread::spawn(move || {
-            let _ = Hub::loopback().send_json(
+            if let Err(error) = Hub::loopback().send_json(
                 "/v1/notifications/result",
                 reqwest::Method::POST,
                 &serde_json::json!({"id":id,"delivered":delivered}),
-            );
+            ) {
+                tracing::warn!(%error, id, delivered, "notification result not reported");
+            }
         });
     }
     fn set_error(&self, error: String) {
@@ -168,23 +178,24 @@ impl JobsStore {
         }
     }
 
-    /// Attach to the hub forever, on a thread of its own.
+    /// Attach to the hub forever, on a thread of its own, and call
+    /// `on_update` after every change so the surface's loop can wake.
     ///
-    /// `stream_path` names which surface is asking; the hub treats it as a log
-    /// tag (`crates/nerve-hub/src/http/stream.rs`). The stream is what
-    /// the surface sees through, so the thread outlives any window.
+    /// `stream_path` names which surface is asking. The hub logs it and ranks
+    /// it when it elects a notification owner and picks delivery targets
+    /// (`PREFER` in `crates/nerve-hub/src/lifecycle/notify.rs`).
+    /// `notifications` is the surface's promise about delivering what the hub
+    /// routes to it. The stream is what the surface sees through, so the
+    /// thread outlives any window.
     pub fn spawn_reader(
         self,
-        home: PathBuf,
+        locator: HubLocator<FileProbe>,
         stream_path: impl Into<String>,
+        notifications: Notifications,
+        on_update: impl Fn() + Send + 'static,
     ) -> thread::JoinHandle<()> {
-        let stream_path = format!(
-            "{}&instanceId={}&notifications=true",
-            stream_path.into(),
-            self.instance_id
-        );
+        let stream_path = reader_path(&stream_path.into(), &self.instance_id, notifications);
         thread::spawn(move || {
-            let locator = HubLocator::new(FileProbe, home);
             let mut launcher =
                 HubLauncher::new(DetachedSpawner::new(), HttpHealth::new(Hub::loopback()));
             let mut source = HubFrameSource::new(Hub::loopback(), stream_path.clone());
@@ -196,15 +207,16 @@ impl JobsStore {
                     self.set_error(error.clone());
                 }
                 tracing::debug!(?launch, path = stream_path.as_str(), "hub launch");
-                let _ = Hub::loopback().send_json(
-                    &format!("/v1/clients/{}", self.instance_id),
-                    reqwest::Method::PUT,
-                    &self.preferences.lock().unwrap(),
-                );
+                if notifications == Notifications::Deliver {
+                    let preferences = self.preferences.lock().unwrap().clone();
+                    put_preferences(&self.instance_id, &preferences);
+                }
                 self.fetch_from_hub();
+                on_update();
                 if let Err(error) = source.open() {
                     tracing::warn!(?error, path = stream_path.as_str(), "stream open failed");
                     self.set_offline();
+                    on_update();
                     thread::sleep(backoff.fail());
                     continue;
                 }
@@ -216,13 +228,14 @@ impl JobsStore {
                             frames += 1;
                             tracing::debug!(jobs = frame.jobs.len(), "frame");
                             self.apply_frame(frame);
+                            on_update();
                         }
                         Ok(None) => {
                             tracing::info!(path = stream_path.as_str(), frames, "stream closed");
                             break;
                         }
                         Err(error) => {
-                            self.set_error(format!("{error:?}"));
+                            self.set_error(error.to_string());
                             tracing::warn!(
                                 ?error,
                                 path = stream_path.as_str(),
@@ -234,6 +247,7 @@ impl JobsStore {
                     }
                 }
                 self.set_offline();
+                on_update();
                 if frames > 0 {
                     backoff.reset();
                 }
@@ -245,8 +259,52 @@ impl JobsStore {
     }
 }
 
+/// The stream a reader opens: its instance, and whether it executes notifications.
+///
+/// Public so a draw-only surface can test that its own reader never asks.
+pub fn reader_path(stream_path: &str, instance_id: &str, notifications: Notifications) -> String {
+    let path = format!("{stream_path}&instanceId={instance_id}");
+    match notifications {
+        Notifications::Deliver => format!("{path}&notifications=true"),
+        Notifications::DrawOnly => path,
+    }
+}
+
+/// `PUT /v1/clients/{id}`. A failure is logged; the next attach sends it again.
+fn put_preferences(instance_id: &str, preferences: &NotificationPreferences) {
+    let path = format!("/v1/clients/{instance_id}");
+    if let Err(error) = Hub::loopback().send_json(&path, reqwest::Method::PUT, preferences) {
+        tracing::warn!(%error, path, "notification preferences not sent");
+    }
+}
+
 impl Default for JobsStore {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Notifications, reader_path};
+
+    #[test]
+    fn only_a_delivering_surface_asks_the_hub_for_notifications() {
+        assert_eq!(
+            reader_path(
+                "/v1/stream?surface=windows",
+                "client-1",
+                Notifications::Deliver
+            ),
+            "/v1/stream?surface=windows&instanceId=client-1&notifications=true"
+        );
+        assert_eq!(
+            reader_path(
+                "/v1/stream?surface=macos",
+                "client-1",
+                Notifications::DrawOnly
+            ),
+            "/v1/stream?surface=macos&instanceId=client-1"
+        );
     }
 }

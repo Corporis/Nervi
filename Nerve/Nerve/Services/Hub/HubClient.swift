@@ -22,7 +22,13 @@ final class HubClient {
         ) else {
             return NerveEndpoint.stream
         }
-        components.queryItems = [URLQueryItem(name: "surface", value: surface), URLQueryItem(name: "instanceId", value: Self.instanceId), URLQueryItem(name: "notifications", value: "true")]
+        components.queryItems = [URLQueryItem(name: "surface", value: surface)]
+        if receivesNotifications {
+            components.queryItems?.append(contentsOf: [
+                URLQueryItem(name: "instanceId", value: Self.instanceId),
+                URLQueryItem(name: "notifications", value: "true")
+            ])
+        }
         return components.url ?? NerveEndpoint.stream
     }
 
@@ -30,6 +36,7 @@ final class HubClient {
     /// The host posts the notes and asks for permission itself, so this
     /// process's own authorization says nothing about whether it can notify.
     private let hostDelivers: Bool
+    private let receivesNotifications: Bool
     private let store: JobStore
     private let session: URLSession
     /// Short GETs/POSTs. The stream session's 1h request timeout must not
@@ -54,10 +61,11 @@ final class HubClient {
     private var lastStreamFrameAt: Date = .distantPast
     private var retryDelay: TimeInterval = HubClient.minRetryDelay
 
-    init(store: JobStore, surface: String = "macos", hostDelivers: Bool = false) {
+    init(store: JobStore, surface: String = "macos", hostDelivers: Bool = false, receivesNotifications: Bool = true) {
         self.store = store
         self.surface = surface
         self.hostDelivers = hostDelivers
+        self.receivesNotifications = receivesNotifications
 
         let configuration = URLSessionConfiguration.ephemeral
         // Keep-alives land every ~15s. A hung socket that still looks ESTABLISHED
@@ -86,7 +94,7 @@ final class HubClient {
     }
 
     func configureNotifications() async {
-        guard let settings = store.settingsProvider?() else { return }
+        guard receivesNotifications, let settings = store.settingsProvider?() else { return }
         let authorization = await UNUserNotificationCenter.current().notificationSettings()
         let canNotify = hostDelivers || authorization.authorizationStatus == .authorized || authorization.authorizationStatus == .provisional
         let enabled = canNotify && !settings.notificationsPaused && (settings.notifyRequired || settings.notifyUrgent || settings.notifyFailure || settings.notifyUnresponsive || settings.notifyLongSuccess || settings.notifyTurnComplete)

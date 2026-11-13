@@ -8,7 +8,7 @@
 
 use egui::{Color32, Rect, Response, Sense, Ui, Vec2};
 use nerve_surface_core::palette;
-use nerve_surface_core::ribbon::{Run, length_factor, weighted_runs};
+use nerve_surface_core::ribbon::{OFFLINE_OPACITY, Run, length_factor, weighted_runs};
 use nerve_surface_core::status::StatusClass;
 use nerve_surface_core::tally::Tally;
 
@@ -57,7 +57,7 @@ pub fn show(ui: &mut Ui, runs: &[Run], tally: &Tally, offline: bool, theme: Them
     // as forty would.
     let active: usize = runs.iter().map(|run| run.count).sum();
     let span = (MIN_SPAN + (1.0 - MIN_SPAN) * length_factor(active)) * width;
-    let dim = if offline { 0.40 } else { 1.0 };
+    let dim = if offline { OFFLINE_OPACITY } else { 1.0 };
 
     let mut x = rect.min.x;
     for run in runs {
