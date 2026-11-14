@@ -2,7 +2,7 @@
 //!
 //! A snapshot's `cwd` is a string produced by *some* machine, and Nerve shows
 //! other machines' jobs by design (CLAUDE.md invariant 5). So a macOS surface
-//! has to make sense of `C:\work\proj`, and a Windows tray has to make sense of
+//! has to make sense of `C:\work\proj`, and a hub on Windows has to make sense of
 //! `/Users/me/proj`. Every function here therefore classifies the string by its
 //! own shape and never consults the host — no `Path::is_absolute`, no
 //! `MAIN_SEPARATOR`. The happy side effect is that all of it is testable

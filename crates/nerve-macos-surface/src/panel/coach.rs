@@ -2,10 +2,9 @@
 //! five pages and its optional demo, sized to the panel instead of a
 //! 480×590 window.
 //!
-//! "Done" is `Preferences::has_completed_first_run`: the blob's flag OR the
-//! preview's own `nerve.gpui.hasCompletedFirstRun`, which Nerve Settings
-//! absorbs. Try Demo asks the hub to load its demo jobs (`POST /v1/demo`), the
-//! same request Nerve.app makes; that is display data, not agent control.
+//! "Done" is `Preferences::has_completed_first_run`, the blob's flag; About's
+//! Show Welcome Tips clears it. Try Demo asks the hub to load its demo jobs
+//! (`POST /v1/demo`); that is display data, not agent control.
 
 use gpui::{Context, Div, FontWeight, Role, Stateful, div, prelude::*, px, rgb, svg};
 

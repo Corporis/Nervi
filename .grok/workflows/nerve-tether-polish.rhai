@@ -68,8 +68,7 @@ fn has_prefix(path, prefix) {
 
 fn in_scope(path) {
     has_prefix(path, "surfaces/tether/")
-        || has_prefix(path, "Nerve/Nerve/UI/Panel/")
-        || has_prefix(path, "Nerve/Nerve/UI/MenuBar/")
+        || has_prefix(path, "crates/nerve-macos-surface/src/panel/")
         || has_prefix(path, "crates/nerve-hub/src/state/")
         || has_prefix(path, "crates/nerve-hub/src/hook/")
         || has_prefix(path, "crates/nerve-platform/src/pid/")
@@ -131,7 +130,7 @@ while round < cap {
     let scan_prompt = "You are auditing /Users/roykid/work/Nerve. Use read_file and grep. Do not edit files. ";
     scan_prompt += "Read these before you conclude: crates/nerve-hub/src/state/reaper.rs, crates/nerve-platform/src/pid/mod.rs, ";
     scan_prompt += "crates/nerve-hub/src/hook/build.rs, plugins/nerve/hooks/nerve.js (agentPid), ";
-    scan_prompt += "surfaces/tether/web/panel.js, surfaces/tether/web/model.js, Nerve/Nerve/UI/Panel/StatusPanelView.swift. ";
+    scan_prompt += "surfaces/tether/web/panel.js, surfaces/tether/web/model.js, crates/nerve-macos-surface/src/panel/list.rs. ";
     scan_prompt += "Report at most 5 behavior gaps that are still true in the current files. ";
     scan_prompt += "A gap is in scope only when a user of the macOS status panel or the Tether panel can observe it, or when POST /v1/refresh fails to drop a local job whose producer process is gone. ";
     scan_prompt += "Required check: refresh reaps with kill(pid, 0) only. A recycled pid and a row with no extensions.pid both survive. If that is still the code, report it as severity high. ";

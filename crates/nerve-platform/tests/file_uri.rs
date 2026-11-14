@@ -1,8 +1,8 @@
 //! The `openURL` wire contract, from both ends.
 //!
-//! The POSIX literals below are what `nerve-hub` has always emitted. Four
-//! independent decoders read them — this crate, `Nerve/…/ActionService.swift`,
-//! `vsc-ext/src/model/job.ts`, and the published docs — so changing one is a
+//! The POSIX literals below are what `nerve-hub` has always emitted. Three
+//! independent decoders read them — this crate, `vsc-ext/src/model/job.ts`
+//! and the published docs — so changing one is a
 //! contract break, not a refactor. Windows-shaped inputs are the only place new
 //! output is allowed.
 

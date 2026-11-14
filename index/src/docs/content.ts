@@ -36,11 +36,6 @@ export const docNav: DocNavItem[] = [
     summary: 'Status bar and Activity Bar job list inside the editor.',
   },
   {
-    slug: 'windows',
-    title: 'Windows tray',
-    summary: 'Notification-area icon, flyout panel, toasts, and install.',
-  },
-  {
     slug: 'status',
     title: 'Status & lifecycle',
     summary: 'One job per session, facets, ribbon colors, design scope.',
@@ -82,11 +77,6 @@ const zhDocNav: DocNavItem[] = [
     slug: 'vscode',
     title: 'VS Code 扩展',
     summary: '编辑器里的状态栏和 Activity Bar 任务列表。',
-  },
-  {
-    slug: 'windows',
-    title: 'Windows 托盘',
-    summary: '通知区图标、弹出面板、系统通知与安装。',
   },
   {
     slug: 'status',
@@ -138,14 +128,13 @@ export const docPages: DocPage[] = [
         headers: ['Machine', 'Surface', 'Needs'],
         rows: [
           ['macOS 14+', 'Menu-bar ribbon', 'Xcode 15+ to build the app from source'],
-          ['Windows 10/11', 'Tray icon + flyout', 'Nothing beyond the binary'],
           ['Linux, or any of them', 'tmux sidebar · VS Code extension', 'tmux 3.x · VS Code 1.90+'],
         ],
       },
       {
         type: 'ul',
         items: [
-          'Rust 1.82+ (to build nerve-hub from source)',
+          'Rust 1.82+ (to build nerve-hub and the macOS app from source)',
           'Node 18+ (Claude hook plugin) or Python 3 (Codex hook plugin)',
           'OpenSSH client (for remote machines)',
         ],
@@ -164,7 +153,7 @@ export const docPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: 'On macOS a continuous ribbon appears in the menu bar — no Dock icon, no floating window. On Windows the same state folds into a notification-area icon, and the ribbon itself moves into the flyout behind it.',
+        text: 'On macOS a continuous ribbon appears in the menu bar — no Dock icon, no floating window.',
       },
       { type: 'h2', text: 'Tether on macOS' },
       {
@@ -194,7 +183,7 @@ export const docPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: 'Settings: General (menu bar, panel, endpoint) · Machines (SSH tunnels) · Appearance (ribbon size & colors) · Notifications · About.',
+        text: 'Settings: General (menu bar, panel) · Machines (SSH tunnels) · Appearance (ribbon size & colors) · Notifications · About.',
       },
       { type: 'h2', text: 'Website (this site)' },
       {
@@ -494,7 +483,7 @@ run-shell ~/.tmux/plugins/nerve/surfaces/tmux/nerve.tmux`,
       { type: 'h2', text: 'The sidebar does not notify' },
       {
         type: 'p',
-        text: 'OS banners are a per-surface, per-machine, user-toggled capability — the menu-bar app and the Windows tray raise them, the sidebar does not. It uses colour and the status-line `{ask}?` tally (Ask reasons at suggested+) — a soft “ready for you”, not an OS alert. `{attention}` still counts every needs-a-look row including system waits; the default format prefers `{ask}`.',
+        text: 'OS banners are a per-surface, per-machine, user-toggled capability — the macOS app raises them, the sidebar does not. It uses colour and the status-line `{ask}?` tally (Ask reasons at suggested+) — a soft “ready for you”, not an OS alert. `{attention}` still counts every needs-a-look row including system waits; the default format prefers `{ask}`.',
       },
       { type: 'h2', text: 'When the sidebar is not what you expect' },
       {
@@ -537,10 +526,6 @@ npm run watch`,
         type: 'p',
         text: 'Then Run and Debug → Run Nerve Extension (F5), or ./scripts/nerve.sh --vscode. The hub port is fixed at 127.0.0.1:17890; the extension will start nerve-hub if nothing answers, the same way tmux does, and will never kill it.',
       },
-      { type: 'h2', text: 'Dynamic Windows plugin (preview)' },
-      { type: 'p', text: 'surfaces/tether-web/package is an independent manifest plus HTML/CSS/JavaScript package. In a Windows Tether build with the web host, use Settings → Extensions → Install web plugin and choose that package directory. No recompile or Swift package dependency is required.' },
-      { type: 'p', text: 'Install the Windows Nerve companion first; opening the panel starts its hub automatically when needed. The web surface reads full frames through the host’s read-only network capability, restricted to http://127.0.0.1:17890. It has no terminal, filesystem or agent-control access. Search, machine filtering, status ribbon and expandable job details update live; reconnect uses backoff. Turning off the plugin releases its SSE subscriptions.' },
-      { type: 'p', text: 'This preview is display-only: it asks the Windows host to start the installed hub when offline and does not send OS notifications. Its surface label is tether-web, so existing notifying surfaces retain priority. Windows hosts at most one event stream per opened panel. The macOS plugin is documented under Getting Started and lives in surfaces/tether.' },
       { type: 'h2', text: 'What you see' },
       {
         type: 'table',
@@ -593,108 +578,6 @@ npm run watch`,
     ],
   },
   {
-    slug: 'windows',
-    title: 'Windows tray',
-    lede: 'Windows has no menu bar, so the surface lives in the notification area — and the ribbon moves into the panel behind it.',
-    blocks: [
-      { type: 'h2', text: 'What the icon says' },
-      {
-        type: 'p',
-        text: 'A tray icon is 16 pixels square at 100% scaling, so the menu bar\u2019s continuous ribbon cannot fit. It folds instead: seven statuses into three stacked bands in fixed slots, so a band\u2019s position always means the same thing.',
-      },
-      {
-        type: 'table',
-        headers: ['Band', 'Colour', 'Means'],
-        rows: [
-          ['Top', 'Red or orange', 'Something needs you'],
-          ['Middle', 'Blue', 'Work is happening'],
-          ['Bottom', 'Violet or green', 'Work finished'],
-        ],
-      },
-      {
-        type: 'ul',
-        items: [
-          'An empty slot is dropped, so one status is one thick bar rather than three thin ones.',
-          'The stack lengthens with how much is running \u2014 the same ladder the macOS ribbon uses, so one job never looks like forty.',
-          'A single problem among forty running jobs keeps at least 12% of the width. That floor is the whole reason the ribbon exists.',
-          'Idle is one short gray bar, centred. Offline is the last state faded, with a diagonal slash.',
-          'The icon never animates. A blinking tray icon reads as malware, not as activity.',
-        ],
-      },
-      {
-        type: 'callout',
-        title: 'Windows 11 hides new tray icons',
-        text: 'They go into the overflow chevron by default. Drag it out once to keep it visible \u2014 otherwise Nerve is running and you will never see it.',
-      },
-      { type: 'h2', text: 'The panel' },
-      {
-        type: 'p',
-        text: 'Left-click the icon to open or close the panel; right-click for startup and notification preferences. The real ribbon runs along the top, drawn with the same weights as the macOS menu bar, then counts, then rows grouped by machine, priority or status. Clicking a row opens its detail: the prompt you actually typed, where it is running, Open and Copy, and the last five timeline entries.',
-      },
-      {
-        type: 'ul',
-        items: [
-          'It dismisses on focus loss or Escape. No taskbar button and no Alt-Tab entry \u2014 it is a glance, not a window to manage.',
-          'Resize the panel to suit your display; its size is remembered next time. Escape, focus loss and Alt+F4 hide the panel. Use Quit in the tray menu to exit Nerve.',
-          'Hiding it never drops the stream, so it outlives any window.',
-          'Open takes you to the job; Copy puts its line on the clipboard. There is no approve, cancel or submit \u2014 Nerve never reverse-controls an agent.',
-          'A job on another machine is never opened locally: the same path very likely exists here too, and opening the wrong one silently is worse than opening nothing. Its location is copied instead, and the panel says why.',
-        ],
-      },
-      { type: 'h2', text: 'Install' },
-      {
-        type: 'code',
-        lang: 'powershell',
-        code: `# from the extracted Windows download (no Rust required)
-./scripts/nerve.ps1 -Install -Run
-
-# from a checkout (requires Rust and the MSVC build tools)
-./scripts/nerve.ps1 -Install
-./scripts/nerve.ps1 -Run
-
-# or just the binaries
-cargo install nerve-hub nerve-windows-surface`,
-      },
-      {
-        type: 'p',
-        text: '-Install copies both binaries to %LOCALAPPDATA%\\Programs\\Nerve and creates the Start Menu shortcut. The Windows download includes this script and both executables, so installation does not require compiling. From a checkout, the script builds them first. To use binaries in another folder, add -BinaryDirectory C:\\path\\to\\binaries. Quit Nerve, its other surfaces and the hub before upgrading or uninstalling. -Uninstall keeps your preferences.',
-      },
-      {
-        type: 'callout',
-        title: 'SmartScreen',
-        text: 'An unsigned executable warns on first run. That is expected until the binaries are signed.',
-      },
-      { type: 'h2', text: 'Notifications' },
-      {
-        type: 'p',
-        text: 'Off by default. You very plausibly run the VS Code extension on the same machine, and surfaces are peers that cannot know about each other \u2014 so two banners for one Ask is a worse first impression than none. Turn them on from the tray\u2019s right-click menu; Notification sound is a separate switch. The app registers its notification identity, but delivery still depends on Windows notification settings and unpackaged-app support.',
-      },
-      {
-        type: 'ul',
-        items: [
-          'Only the Ask channel interrupts: input, approval, auth, permission, decision, elicitation, review, at suggested or above.',
-          'Waiting on a lock, a queue or a dependency paints gray but never notifies \u2014 nothing you do right now would move it.',
-          'The same job at the same level stays quiet for 120 seconds after firing.',
-          'Clicking a banner takes you to the job.',
-        ],
-      },
-      { type: 'h2', text: 'Start at login' },
-      {
-        type: 'p',
-        text: 'Off by default, and in the tray menu when you want it. It writes HKCU\\...\\CurrentVersion\\Run, which appears in Task Manager \u2192 Startup \u2014 where you would look to remove it. Worth knowing: because the surface holds the stream open, autostart makes nerve-hub.exe permanently resident rather than a process that exits when you stop looking.',
-      },
-      { type: 'h2', text: 'What is not here' },
-      {
-        type: 'ul',
-        items: [
-          'The tmux sidebar. tmux has no Windows port \u2014 use WSL for that, or the VS Code extension.',
-          'Raising an agent\u2019s own terminal window. Opening its location is what Focus means here.',
-          'Clearing the hub from this surface: one peer wiping every peer\u2019s view is a product decision, not a port decision.',
-        ],
-      },
-    ],
-  },
-  {
     slug: 'status',
     title: 'Status & lifecycle',
     lede: 'Display status is derived from structured facets only. One continuous ribbon; sessions leave on SessionEnd.',
@@ -707,8 +590,8 @@ cargo install nerve-hub nerve-windows-surface`,
       {
         type: 'ul',
         items: [
-          'The port is fixed and not configurable: binding 17890 is itself the single-instance lock, so there is no port field in Settings (only the endpoint, shown for copying) and no NERVE_* env to set.',
-          'The app auto-spawns the nerve-hub binary bundled inside Nerve.app when nothing answers on the port, and attaches to the running hub otherwise.',
+          'The port is fixed and not configurable: binding 17890 is itself the single-instance lock, so there is no port field in Settings and no NERVE_* env to set.',
+          'The macOS app auto-spawns the nerve-hub binary bundled inside it when nothing answers on the port, and attaches to the running hub otherwise.',
           '所有界面断开后，hub 依然常驻。nerve-hub ensure 负责单例发现、后台启动与就绪检查。订阅数只描述投递路线；任务一直留在内存里，直到 hub 重启。',
           'Every surface — menu bar, tmux plugin, plain curl — reads the same frames, so status never depends on which one you have open.',
         ],
@@ -794,8 +677,8 @@ cargo install nerve-hub nerve-windows-surface`,
       {
         type: 'ul',
         items: [
-          'The port is not a setting. 17890 is fixed because binding it is the single-instance lock, so producers can hard-code the address and there is no NERVE_* env to read. The macOS app shows the endpoint under Settings → Local Endpoint but offers no port field to change.',
-          'You do not start the hub by hand. The menu-bar app spawns the nerve-hub binary bundled inside Nerve.app when nothing answers on the port, and attaches to the already-running hub otherwise.',
+          'The port is not a setting. 17890 is fixed because binding it is the single-instance lock, so producers can hard-code the address and there is no NERVE_* env to read. No surface offers a port field to change it.',
+          'You do not start the hub by hand. The macOS app spawns the nerve-hub binary bundled inside it when nothing answers on the port, and attaches to the already-running hub otherwise.',
         ],
       },
       { type: 'h2', text: 'Logs' },
@@ -807,8 +690,7 @@ cargo install nerve-hub nerve-windows-surface`,
         type: 'ul',
         items: [
           'nerve-hub: stderr plus a daily file at ~/Library/Logs/Nerve/nerve-hub.log.YYYY-MM-DD (Linux: ~/.local/state/nerve/logs/, Windows: %LOCALAPPDATA%\\Nerve\\Logs\\). Default filter is info. `nerve-hub serve --verbose` or `RUST_LOG=nerve_hub=debug` for every hook event and surface attach/detach.',
-          'macOS app: Console.app, subsystem app.nerve.Nerve, category hub.',
-          'tmux / Windows tray: same log directory, nerve-tmux.log / nerve-windows.log. RUST_LOG=nerve_surface_core=debug for frame-by-frame traces.',
+          'macOS app / tmux: same log directory, nerve-macos-gpui.log / nerve-tmux.log. RUST_LOG=nerve_surface_core=debug for frame-by-frame traces.',
           'VS Code: Output panel → Nerve (log channel).',
         ],
       },
@@ -885,7 +767,7 @@ cargo install nerve-hub nerve-windows-surface`,
         items: [
           'jobs — the authoritative full set. The first frame arrives on connect.',
           'departed — terminal states of jobs evicted since the previous frame (lifecycle ended, endedAt, outcome). A hint so surfaces do not lose the ending; jobs stays the authority.',
-          'notifications — commands targeted to one client instance and connection, each with a unique notification ID. Only the hub detects Ask/escalation, applies the 120-second window and selects capable clients under single/all. Preference is macos, windows, tether, vscode, then tmux. That order ranks only connections that registered with notifications=true; draw-only surfaces such as the tmux sidebar never register, so they are never selected or named as the notify owner. A surface that registered with notifications=true and has not sent preferences is eligible. An undelivered Ask is tried again when a client becomes eligible. Connect and polling frames do not replay a notification that was already sent. An old protocol requires an upgrade.',
+          'notifications — commands targeted to one client instance and connection, each with a unique notification ID. Only the hub detects Ask/escalation, applies the 120-second window and selects capable clients under single/all. Preference is macos, tether, vscode, then tmux. That order ranks only connections that registered with notifications=true; draw-only surfaces such as the tmux sidebar never register, so they are never selected or named as the notify owner. A surface that registered with notifications=true and has not sent preferences is eligible. An undelivered Ask is tried again when a client becomes eligible. Connect and polling frames do not replay a notification that was already sent. An old protocol requires an upgrade.',
           'Reconnecting is resyncing — drop the connection and the next first frame is the full set again.',
           'Every job in a frame has the same shape as one from /v1/jobs, including the timeline the hub keeps for it: up to 40 entries, heartbeats excluded.',
           '?surface=<label>&instanceId=<unique>&notifications=true registers a notification executor; PUT /v1/clients/<instance> configures eligibility. GET /v1/frame is the polling/recovery endpoint. GET/PUT /v1/machines and connect/disconnect/discover operations are hub-owned SSH settings.',
@@ -1229,7 +1111,7 @@ run-shell ~/.tmux/plugins/nerve/surfaces/tmux/nerve.tmux`,
     { type: 'h2', text: '侧栏不发系统通知' },
     {
       type: 'p',
-      text: '系统横幅是「每个界面、每台机器、由用户自己开关」的能力——菜单栏应用和 Windows 托盘会发，侧边栏不发。它用颜色和状态行 `{ask}?` 计数（Ask reason 且 level ≥ suggested）做温柔的「轮到你」提示，而不是操作系统告警。`{attention}` 仍统计所有需要看一眼的行（含系统等待）；默认格式优先 `{ask}`。',
+      text: '系统横幅是「每个界面、每台机器、由用户自己开关」的能力——macOS 应用会发，侧边栏不发。它用颜色和状态行 `{ask}?` 计数（Ask reason 且 level ≥ suggested）做温柔的「轮到你」提示，而不是操作系统告警。`{attention}` 仍统计所有需要看一眼的行（含系统等待）；默认格式优先 `{ask}`。',
     },
     { type: 'h2', text: '当侧边栏不符合预期时' },
     {
@@ -1271,10 +1153,6 @@ npm run watch`,
       type: 'p',
       text: '然后 Run and Debug → Run Nerve Extension（F5），或 ./scripts/nerve.sh --vscode。hub 端口固定为 127.0.0.1:17890；没有响应时扩展会像 tmux 一样拉起 nerve-hub，并且永远不会杀掉它。',
     },
-    { type: 'h2', text: 'Windows 动态插件（预览）' },
-    { type: 'p', text: 'surfaces/tether-web/package 是一个独立的 manifest 加 HTML/CSS/JavaScript 包。在带 web 宿主的 Windows 版 Tether 中，使用 设置 → 扩展 → 安装 web 插件，选择该包目录即可。无需重新编译，也不依赖任何 Swift 包。' },
-    { type: 'p', text: '请先安装 Windows 版 Nerve 配套程序；打开面板时，如有需要会自动启动它的 hub。web 界面通过宿主的只读网络能力读取完整帧，且仅限 http://127.0.0.1:17890。它没有终端、文件系统或 agent 控制权限。搜索、机器筛选、状态色带和可展开的任务详情实时更新；重连带退避。关闭插件会释放它的 SSE 订阅。' },
-    { type: 'p', text: '这个预览只做显示：离线时它请 Windows 宿主启动已安装的 hub，不发送系统通知。它的界面标签是 tether-web，所以已有的通知界面保持优先。每打开一个面板，Windows 宿主最多承载一条事件流。macOS 插件在「快速开始」中说明，位于 surfaces/tether。' },
     { type: 'h2', text: '你会看到什么' },
     {
       type: 'table',
@@ -1327,105 +1205,6 @@ npm run watch`,
   ],
 };
 
-const zhWindowsPage: DocPage = {
-  slug: 'windows',
-  title: 'Windows 托盘',
-  lede: 'Windows 没有菜单栏，所以界面住在通知区——而真正的状态条移进了它背后的面板。',
-  blocks: [
-    { type: 'h2', text: '图标在说什么' },
-    {
-      type: 'p',
-      text: '100% 缩放下托盘图标只有 16 像素见方，菜单栏那条连续状态条放不下。于是它折叠起来：七种状态收进三条固定槽位的堆叠色带，位置固定，所以某一条的含义永远不变。',
-    },
-    {
-      type: 'table',
-      headers: ['色带', '颜色', '含义'],
-      rows: [
-        ['上', '红或橙', '需要你'],
-        ['中', '蓝', '正在干活'],
-        ['下', '紫或绿', '已经结束'],
-      ],
-    },
-    {
-      type: 'ul',
-      items: [
-        '空的槽位直接丢掉，所以单一状态是一条粗带，而不是三条细带。',
-        '堆叠的长度随活跃数量增长——与 macOS 状态条同一条阶梯，所以 1 个任务不会看起来像 40 个。',
-        '40 个运行中夹 1 个问题，那一条至少占 12% 宽度。这个下限正是状态条存在的理由。',
-        '空闲是一条居中的灰色短带；离线是上一个状态淡化并加一道斜杠。',
-        '图标从不做动画。不停闪烁的托盘图标读起来像恶意软件，而不是活动。',
-      ],
-    },
-    {
-      type: 'callout',
-      title: 'Windows 11 会藏起新的托盘图标',
-      text: '它们默认进入溢出区的箭头里。拖出来一次即可常驻——否则 Nerve 在跑，而你永远看不见它。',
-    },
-    { type: 'h2', text: '面板' },
-    {
-      type: 'p',
-      text: '点图标。顶部是真正的状态条，用与 macOS 菜单栏完全相同的权重绘制，下面是计数，再下面是按机器、优先级或状态分组的行。点一行展开详情：你实际输入的 prompt、它在哪运行、Open 与 Copy，以及最近五条时间线。',
-    },
-    {
-      type: 'ul',
-      items: [
-        '失去焦点或按 Esc 即消失。没有任务栏按钮，也不出现在 Alt-Tab 里——它是一瞥，不是需要管理的窗口。',
-        '隐藏面板绝不会断开数据流，所以它比任何窗口活得久。',
-        'Open 带你去那个任务，Copy 把它那一行放进剪贴板。没有 approve、cancel 或 submit——Nerve 从不反向控制 agent。',
-        '别的机器上的任务绝不会在本地打开：同样的路径在这台机器上很可能也存在，静默打开错误的那个比什么都不打开更糟。它会改为复制位置，并告诉你为什么。',
-      ],
-    },
-    { type: 'h2', text: '安装' },
-    {
-      type: 'code',
-      lang: 'powershell',
-      code: `# 从仓库
-./scripts/nerve.ps1 -Install
-./scripts/nerve.ps1 -Run
-
-# 或者只要二进制
-cargo install nerve-hub nerve-windows-surface`,
-    },
-    {
-      type: 'p',
-      text: '-Install 会把两个二进制复制到 %LOCALAPPDATA%\\Programs\\Nerve 并创建开始菜单快捷方式。Windows 下载包含这个脚本和两个可执行文件，所以安装无需编译；在源码目录中，脚本会先构建它们。要使用其他目录里的二进制，加上 -BinaryDirectory C:\\path\\to\\binaries。升级或卸载前，请退出 Nerve、它的其他界面以及 hub。-Uninstall 会保留你的偏好设置。',
-    },
-    {
-      type: 'callout',
-      title: 'SmartScreen',
-      text: '未签名的可执行文件首次运行会触发警告。在二进制被签名之前，这是预期行为。',
-    },
-    { type: 'h2', text: '系统通知' },
-    {
-      type: 'p',
-      text: '默认关闭。你很可能在同一台机器上也装了 VS Code 扩展，而各个界面互为对等、彼此并不知晓——所以同一个 Ask 弹两次通知，比一次都不弹的第一印象更差。要开就从托盘右键菜单开。',
-    },
-    {
-      type: 'ul',
-      items: [
-        '只有 Ask 通道会打断：input、approval、auth、permission、decision、elicitation、review，且等级 ≥ suggested。',
-        '等锁、等队列、等依赖显示为灰色，但绝不通知——你此刻做什么都推不动它。',
-        '同一任务同一等级，发出后 120 秒内保持安静。',
-        '点击通知会带你去那个任务。',
-      ],
-    },
-    { type: 'h2', text: '开机自启' },
-    {
-      type: 'p',
-      text: '默认关闭，需要时从托盘菜单打开。它写入 HKCU\\...\\CurrentVersion\\Run，会出现在任务管理器 → 启动项里，也就是你想关掉它时会去找的地方。值得知道的是：hub 按需启动后始终常驻，关闭所有界面也不会退出。',
-    },
-    { type: 'h2', text: '这里没有什么' },
-    {
-      type: 'ul',
-      items: [
-        'tmux 侧栏。tmux 没有 Windows 原生版——那种场景用 WSL，或者用 VS Code 扩展。',
-        '把 agent 自己的终端窗口抬到前台。在这里，Focus 的含义就是打开它的位置。',
-        '从这个界面清空 hub：一个对等界面抹掉所有界面的视图，是产品决策而不是移植决策。',
-      ],
-    },
-  ],
-};
-
 const zhStatusPage: DocPage = {
   slug: 'status',
   title: '状态与生命周期',
@@ -1439,8 +1218,8 @@ const zhStatusPage: DocPage = {
     {
       type: 'ul',
       items: [
-        '端口固定且不可配置：绑定 17890 本身就是单实例锁，因此设置中没有端口字段（只显示可复制的 endpoint），也没有要设置的 NERVE_* env。',
-        '当端口没有响应时，应用会自动启动 Nerve.app 中捆绑的 nerve-hub binary；否则就连接已运行的 hub。',
+        '端口固定且不可配置：绑定 17890 本身就是单实例锁，因此设置中没有端口字段，也没有要设置的 NERVE_* env。',
+        '当端口没有响应时，macOS 应用会自动启动其中捆绑的 nerve-hub binary；否则就连接已运行的 hub。',
         '所有界面断开后，hub 依然常驻。nerve-hub ensure 负责单例发现、后台启动与就绪检查。订阅数只描述投递路线；任务一直留在内存里，直到 hub 重启。',
         '每个 surface——菜单栏、tmux 插件、普通 curl——都读取同一份 frame，因此状态永远不依赖你打开了哪一个 surface。',
       ],
@@ -1527,8 +1306,8 @@ const zhIngestPage: DocPage = {
     {
       type: 'ul',
       items: [
-        '端口不是设置项。17890 是固定的，因为绑定它本身就是单实例锁；因此 producer 可以硬编码该地址，也没有要读取的 NERVE_* env。macOS 应用会在设置 → 本地端点下显示 endpoint，但不提供可修改的端口字段。',
-        '你不需要手动启动 hub。当端口没有响应时，菜单栏应用会启动 Nerve.app 中捆绑的 nerve-hub binary；否则就连接已运行的 hub。',
+        '端口不是设置项。17890 是固定的，因为绑定它本身就是单实例锁；因此 producer 可以硬编码该地址，也没有要读取的 NERVE_* env。任何 surface 都不提供可修改的端口字段。',
+        '你不需要手动启动 hub。当端口没有响应时，macOS 应用会启动其中捆绑的 nerve-hub binary；否则就连接已运行的 hub。',
       ],
     },
     { type: 'h2', text: '日志' },
@@ -1540,8 +1319,7 @@ const zhIngestPage: DocPage = {
       type: 'ul',
       items: [
         'nerve-hub：stderr，外加每日文件 ~/Library/Logs/Nerve/nerve-hub.log.YYYY-MM-DD（Linux：~/.local/state/nerve/logs/，Windows：%LOCALAPPDATA%\\Nerve\\Logs\\）。默认 info。`nerve-hub serve --verbose` 或 `RUST_LOG=nerve_hub=debug` 可看到每条 hook 和 surface 的 attach/detach。',
-        'macOS 应用：Console.app，subsystem 为 app.nerve.Nerve，category hub。',
-        'tmux / Windows 托盘：同一日志目录下的 nerve-tmux.log / nerve-windows.log。`RUST_LOG=nerve_surface_core=debug` 可看到每一帧。',
+        'macOS 应用 / tmux：同一日志目录下的 nerve-macos-gpui.log / nerve-tmux.log。`RUST_LOG=nerve_surface_core=debug` 可看到每一帧。',
         'VS Code：Output 面板 → Nerve（log channel）。',
       ],
     },
@@ -1618,7 +1396,7 @@ const zhIngestPage: DocPage = {
       items: [
         'jobs——权威的完整集合。连接时会收到第一个 frame。',
         'departed——自上一个 frame 以来已移除任务的终止状态（lifecycle ended、endedAt、outcome）。它是一个提示，让 surface 不会丢失结尾；jobs 仍是权威来源。',
-        'notifications——带唯一通知 ID、目标客户端实例和连接的执行指令。Ask、级别升级、120 秒去重、single/all 与目标选择全部在 hub；优先顺序是 macos、windows、tether、vscode、tmux。该顺序只对以 notifications=true 注册的连接排序；tmux 侧栏等只负责显示的 surface 不注册，因此既不会被选中，也不会显示为通知 owner。带 notifications=true 且尚未提交偏好的 surface 可以接收。无人能展示的 Ask 会在有客户端可接收时再试一次。已经发出的通知不会在重连或轮询时重放；旧协议必须升级。',
+        'notifications——带唯一通知 ID、目标客户端实例和连接的执行指令。Ask、级别升级、120 秒去重、single/all 与目标选择全部在 hub；优先顺序是 macos、tether、vscode、tmux。该顺序只对以 notifications=true 注册的连接排序；tmux 侧栏等只负责显示的 surface 不注册，因此既不会被选中，也不会显示为通知 owner。带 notifications=true 且尚未提交偏好的 surface 可以接收。无人能展示的 Ask 会在有客户端可接收时再试一次。已经发出的通知不会在重连或轮询时重放；旧协议必须升级。',
         '重新连接就是重新同步——断开连接后，下一个第一 frame 仍然是完整集合。',
         'frame 中的每个任务都与 /v1/jobs 返回的任务形状相同，包括 hub 为它保存的时间线：最多 40 个条目，不包含 heartbeat。',
           '?surface=<label>&instanceId=<unique>&notifications=true registers a notification executor; PUT /v1/clients/<instance> configures eligibility. GET /v1/frame is the polling/recovery endpoint. GET/PUT /v1/machines and connect/disconnect/discover operations are hub-owned SSH settings.',
@@ -1707,14 +1485,13 @@ const zhDocPages: DocPage[] = [
         headers: ['机器', '界面', '需要'],
         rows: [
           ['macOS 14+', '菜单栏色带', '从源码构建应用需要 Xcode 15+'],
-          ['Windows 10/11', '托盘图标 + 弹出面板', '除了二进制文件之外无需其他'],
           ['Linux，或以上任意一种', 'tmux 侧栏 · VS Code 扩展', 'tmux 3.x · VS Code 1.90+'],
         ],
       },
       {
         type: 'ul',
         items: [
-          'Rust 1.82+（从源码构建 nerve-hub 时需要）',
+          'Rust 1.82+（从源码构建 nerve-hub 和 macOS 应用时需要）',
           'Node 18+（Claude 钩子插件）或 Python 3（Codex 钩子插件）',
           'OpenSSH 客户端（用于远程机器）',
         ],
@@ -1733,7 +1510,7 @@ const zhDocPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: 'macOS 上菜单栏会出现一条连续状态条——没有 Dock 图标，也没有悬浮窗口。Windows 上同样的状态折叠进通知区图标，状态条本身则移进它背后的弹出面板。',
+        text: 'macOS 上菜单栏会出现一条连续状态条——没有 Dock 图标，也没有悬浮窗口。',
       },
       { type: 'h2', text: '状态条操作' },
       {
@@ -1746,7 +1523,7 @@ const zhDocPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: '设置：通用（菜单栏、面板、端点）· 机器（SSH 隧道）· 外观（状态条尺寸与颜色）· 通知 · 关于。',
+        text: '设置：通用（菜单栏、面板）· 机器（SSH 隧道）· 外观（状态条尺寸与颜色）· 通知 · 关于。',
       },
       { type: 'h2', text: '网站（本站）' },
       {
@@ -1763,7 +1540,6 @@ npm run build    # static → index/dist/`,
   zhMachinesPage,
   zhTmuxPage,
   zhVscodePage,
-  zhWindowsPage,
   zhStatusPage,
   zhIngestPage,
   zhPrivacyPage,

@@ -6,7 +6,6 @@ members = [
     "crates/nerve-platform",
     "crates/nerve-surface-core",
     "crates/nerve-tmux-surface",
-    "crates/nerve-windows-surface",
 ]
 
 # Shared metadata for every crate in the workspace. Future Rust crates
@@ -27,8 +26,9 @@ repository = "https://github.com/RoyKid/nerve"
 # - `crates/nerve-platform`: the process probes (Win32 `OpenProcess` /
 #   `GetExitCodeProcess`, macOS `proc_pidinfo`) in `src/pid/`.
 # - `crates/nerve-macos-surface`: the notification delegate
-#   (`notifications/center.rs`), block observers (`observers.rs`) and
-#   NSAppleScript (`terminal_tab.rs`).
+#   (`notifications/center.rs`), block observers (`observers.rs`),
+#   NSAppleScript (`terminal_tab.rs`) and the settings write
+#   (`settings_blob.rs`).
 # Those are the only exceptions; add lints here and in both crates.
 unsafe_code = "forbid"
 

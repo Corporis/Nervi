@@ -19,10 +19,9 @@ use nerve_surface_core::{
     panel::can_reopen,
     store::{JobsSnapshot, JobsStore, Notifications},
     stream::stream_path,
-    tooltip::{self, Counts, Offline},
+    tooltip::{self, Offline},
 };
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSString, NSURL};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem},
@@ -48,8 +47,6 @@ const LOG_COMPONENT: &str = "nerve-macos-gpui";
 const SURFACE_LABEL: &str = "macos";
 const QUIT_ID: &str = "quit";
 const SETTINGS_ID: &str = "settings";
-/// The Settings helper, relative to the executable's `Contents/MacOS`.
-const SETTINGS_HELPER: &str = "Helpers/Nerve Settings.app";
 /// How long after an appearance notification NSApp reports the new look.
 const APPEARANCE_SETTLE: Duration = Duration::from_millis(200);
 /// How often a ribbon that is not moving checks whether it should.
@@ -88,6 +85,13 @@ pub(crate) fn run() {
     let (commands, receiver) = async_channel::unbounded();
     let application = gpui_platform::application().with_assets(PanelIcons);
     application.on_reopen(show_panel);
+    let links = commands.clone();
+    application.on_open_urls(move |urls| {
+        if urls.iter().any(|url| opens_settings(url)) {
+            // A send fails only once the receiver is gone, while the app quits.
+            let _ = links.try_send(TrayCommand::Settings);
+        }
+    });
     application.run(move |cx| {
         cx.set_activation_policy(ActivationPolicy::Accessory);
         let store = JobsStore::new();
@@ -107,6 +111,12 @@ pub(crate) fn run() {
         follow_hub(cx, store, reader);
         show_panel(cx);
     });
+}
+
+/// `nerve://settings`: what the Tether panel's Settings button opens.
+fn opens_settings(url: &str) -> bool {
+    url.trim_end_matches('/')
+        .eq_ignore_ascii_case("nerve://settings")
 }
 
 fn install_surface(
@@ -229,7 +239,7 @@ fn create_tray(
 ) -> Result<TrayIcon, Box<dyn Error>> {
     let menu = Menu::new();
     menu.append(&MenuItem::with_id(SETTINGS_ID, "Settings…", true, None))?;
-    menu.append(&MenuItem::with_id(QUIT_ID, "Quit Nerve GPUI", true, None))?;
+    menu.append(&MenuItem::with_id(QUIT_ID, "Quit Nerve", true, None))?;
 
     // A send fails only once the receiver is gone, while the app quits.
     let clicks = commands.clone();
@@ -288,6 +298,7 @@ fn update_snapshot(snapshot: Arc<JobsSnapshot>, cx: &mut App) {
     {
         cx.global_mut::<Surface>().panel = None;
     }
+    crate::settings::refresh(cx);
 }
 
 /// The menu bar item's hover text: how many jobs are active, as Swift's
@@ -298,7 +309,7 @@ fn tray_tooltip(snapshot: &JobsSnapshot, offline_since: Option<Instant>, now: In
     } else {
         Offline::No
     };
-    tooltip::render(Counts::Active(snapshot.summary.total), None, offline)
+    tooltip::render(snapshot.summary.total, None, offline)
 }
 
 fn update_tooltip(cx: &mut App) {
@@ -324,7 +335,7 @@ fn update_tooltip_after_grace(cx: &mut App) {
     .detach();
 }
 
-fn show_panel(cx: &mut App) {
+pub(crate) fn show_panel(cx: &mut App) {
     let Some(panel) = cx.try_global::<Surface>().map(|surface| surface.panel) else {
         return;
     };
@@ -368,27 +379,7 @@ fn show_panel(cx: &mut App) {
 }
 
 pub(crate) fn show_settings(cx: &mut App) {
-    let path = match std::env::current_exe() {
-        Ok(exe) => exe
-            .parent()
-            .and_then(|macos| macos.parent())
-            .map(|contents| contents.join(SETTINGS_HELPER)),
-        Err(error) => {
-            tracing::error!(%error, "cannot find Nerve Settings");
-            return;
-        }
-    };
-    let Some(path) = path.filter(|path| path.is_dir()) else {
-        tracing::error!("Nerve Settings is not in this bundle");
-        return;
-    };
-    let url =
-        NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&path.to_string_lossy()), true);
-    if !NSWorkspace::sharedWorkspace().openURL(&url) {
-        tracing::error!(path = %path.display(), "cannot open Nerve Settings");
-        return;
-    }
-
+    crate::settings::show(cx);
     let panel = cx.global_mut::<Surface>().panel.take();
     if let Some(panel) = panel {
         // Already gone is as good as closed.
@@ -396,10 +387,16 @@ pub(crate) fn show_settings(cx: &mut App) {
     }
 }
 
-/// The shared blob changed in another process.
-fn settings_changed(cx: &mut App) {
+/// The hub's latest snapshot, as the panel and the ribbon have it.
+pub(crate) fn snapshot(cx: &App) -> Arc<JobsSnapshot> {
+    Arc::clone(&cx.global::<Surface>().snapshot)
+}
+
+/// The settings blob changed: here, in Settings, or in another process.
+pub(crate) fn settings_changed(cx: &mut App) {
     apply_preferences(cx, Preferences::load());
     notifications::configure(cx);
+    crate::settings::refresh(cx);
 }
 
 /// Repaint the ribbon when Light/Dark or Reduce Motion changes, idle or not.
@@ -560,6 +557,15 @@ fn report(throttle: &mut Throttle, what: &'static str, error: &dyn Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_settings_link_opens_settings() {
+        assert!(opens_settings("nerve://settings"));
+        assert!(opens_settings("nerve://settings/"));
+        assert!(opens_settings("NERVE://Settings"));
+        assert!(!opens_settings("nerve://job/42"));
+        assert!(!opens_settings("https://settings"));
+    }
 
     #[test]
     fn the_tooltip_counts_active_jobs_and_says_offline_only_after_the_grace() {

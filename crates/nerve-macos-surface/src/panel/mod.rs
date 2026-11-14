@@ -13,7 +13,7 @@ mod empty;
 mod header;
 mod hook;
 pub(crate) mod list;
-mod row;
+pub(crate) mod row;
 mod sizing;
 pub(crate) mod theme;
 mod tooltip;

@@ -1,6 +1,29 @@
 # Notes
 
 <!-- mol:note:topic:gpui-preview-overrides -->
+## 2026-11-13 — gpui-only: no Swift, no Windows tray; Settings is GPUI
+
+Branch `gpui-only` (cut from `dev` ef33f1f) deletes `Nerve/`, `surfaces/macos/`,
+`crates/nerve-windows-surface/`, `scripts/nerve.ps1` and the Windows CI job.
+The GPUI app is the macOS app. Its Settings window (`src/settings/`) replaces
+the `NERVE_SETTINGS_ONLY` Swift helper with the same five pages.
+
+Why: the user wants GPUI only ("我们要完全转向gpui"); the helper was the last
+Swift, and it was also the blob's only writer.
+
+The blob's ownership flips: this app now writes `nerve.settings.v5` through
+`settings_blob::merge` (a read-modify-write that keeps unknown fields), and the
+`nerve.gpui.*` override keys are folded in once and deleted. The entries below
+that describe Swift absorbing those keys are history.
+
+Also gone with them: the Swift `NervePlugin` package in `surfaces/tether/`
+(it linked `surfaces/macos/` and Tether's SwiftUI frontend) and its Swift
+integration tests, `surfaces/tether-web/` (Windows Tether only, installed
+beside the Windows companion), the tray tooltip's per-class breakdown and
+`OFFLINE_OPACITY` (only the Windows tray used them), and `windows` in the
+hub's notify preference order. The Tether web panel stays; its
+`nerve://settings` now opens the GPUI app's Settings (`app::opens_settings`).
+
 ## 2026-11-12 — Preview overrides are absorbed by Swift; the coach lives in the panel
 
 The preview's own choices sit beside the blob as `nerve.gpui.panelWidth`,

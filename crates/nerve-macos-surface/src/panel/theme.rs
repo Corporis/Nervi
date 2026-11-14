@@ -156,6 +156,16 @@ impl Theme {
     }
 }
 
+/// The system accent on a light or dark background.
+pub(crate) fn system_accent(dark: bool) -> Rgba {
+    accent_color(saved_accent(), dark)
+}
+
+/// Whether the system asks for solid backgrounds instead of materials.
+pub(crate) fn opaque_required() -> bool {
+    Display::current().opaque()
+}
+
 /// The accent the user picked in System Settings, if not the default.
 fn saved_accent() -> Option<isize> {
     let defaults = NSUserDefaults::standardUserDefaults();
@@ -182,7 +192,7 @@ fn accent_color(code: Option<isize>, dark: bool) -> Rgba {
     with_alpha(if dark { dark_value } else { light }, 1.)
 }
 
-fn with_alpha(hex: u32, alpha: f32) -> Rgba {
+pub(crate) fn with_alpha(hex: u32, alpha: f32) -> Rgba {
     let channel = |shift: u32| ((hex >> shift) & 0xff) as f32 / 255.;
     Rgba {
         r: channel(16),

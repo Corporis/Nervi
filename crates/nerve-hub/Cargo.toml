@@ -56,7 +56,7 @@ tracing-appender = "0.2"
 
 [dev-dependencies]
 # Contract tests drive the `Router` directly with `ServiceExt::oneshot`, so no
-# port is ever bound and a running Nerve.app on 17890 cannot interfere.
+# port is ever bound and a running Nerve on 17890 cannot interfere.
 tower = { version = "0.5", features = ["util"] }
 # Collecting a response body into bytes (`BodyExt::collect`).
 http-body-util = "0.1"

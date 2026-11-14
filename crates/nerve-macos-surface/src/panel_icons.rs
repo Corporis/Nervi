@@ -4,8 +4,14 @@ use gpui::{AssetSource, Result, SharedString};
 
 pub(crate) struct PanelIcons;
 
+/// Nerve's mark, for Settings' sidebar and About.
+const LOGO: &[u8] = include_bytes!("../assets/Assets.xcassets/Logo.imageset/Logo-256.png");
+
 impl AssetSource for PanelIcons {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == "logo.png" {
+            return Ok(Some(Cow::Borrowed(LOGO)));
+        }
         let svg: &str = match path {
             "running.svg" => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1.15a6.85 6.85 0 1 0 0 13.7 6.85 6.85 0 0 0 0-13.7zM6.7 5.15c0-.4.44-.64.78-.43l4.15 2.55a.5.5 0 0 1 0 .86L7.48 10.7a.5.5 0 0 1-.78-.43V5.15z"/></svg>"#
@@ -54,6 +60,30 @@ impl AssetSource for PanelIcons {
             }
             "connect.svg" => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4.2 11 8 4.6l3.8 6.4H4.2" fill="none" stroke="black" stroke-width="1.2" stroke-linejoin="round"/><circle cx="8" cy="4" r="1.9"/><circle cx="3.6" cy="11.6" r="1.9"/><circle cx="12.4" cy="11.6" r="1.9"/></svg>"#
+            }
+            "desktop.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="1.8" y="2.5" width="12.4" height="8.6" rx="1.3" fill="none" stroke="black" stroke-width="1.4"/><path d="M5.5 13.6h5M8 11.2v2.4" fill="none" stroke="black" stroke-width="1.4" stroke-linecap="round"/></svg>"#
+            }
+            "palette.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1.6a6.4 6.4 0 1 0 0 12.8c.9 0 1.3-.6 1.1-1.3-.3-.9.2-1.7 1.2-1.7h1.6c1.6 0 2.5-1.2 2.5-2.7C14.4 4.6 11.6 1.6 8 1.6z"/><g fill="white"><circle cx="4.6" cy="7.6" r="1.1"/><circle cx="6.6" cy="4.6" r="1.1"/><circle cx="10" cy="4.7" r="1.1"/></g></svg>"#
+            }
+            "bell.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1.8a4.2 4.2 0 0 0-4.2 4.2v2.6L2.6 11v.8h10.8V11l-1.2-2.4V6A4.2 4.2 0 0 0 8 1.8zM6.4 12.8a1.6 1.6 0 0 0 3.2 0z"/></svg>"#
+            }
+            "info.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="4.2" r="1.3"/><path d="M6.4 6.8h2.4v5.6h1.2v1.2H6.2v-1.2h1.2V8H6.4z"/></svg>"#
+            }
+            "updown.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4.5 6 8 2.5 11.5 6M4.5 10 8 13.5 11.5 10" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+            }
+            "check.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+            }
+            "minus.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 8h10" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"/></svg>"#
+            }
+            "plus.svg" => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"/></svg>"#
             }
             _ => return Ok(None),
         };

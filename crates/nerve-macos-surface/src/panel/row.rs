@@ -36,7 +36,7 @@ const MONOSPACE: &str = "Menlo";
 const CHILD_MARKER: &str = "↳";
 
 /// The colour of a status dot or count on this background.
-pub(super) fn status_color(palette: Palette, class: StatusClass, dark: bool) -> Rgba {
+pub(crate) fn status_color(palette: Palette, class: StatusClass, dark: bool) -> Rgba {
     let color = palette.shown(class, dark);
     rgb(u32::from_be_bytes([0, color.r, color.g, color.b]))
 }

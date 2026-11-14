@@ -17,6 +17,9 @@ mod preferences;
 #[cfg(target_os = "macos")]
 mod ribbon;
 #[cfg(target_os = "macos")]
+mod settings;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 mod settings_blob;
 #[cfg(target_os = "macos")]
 mod settings_watch;

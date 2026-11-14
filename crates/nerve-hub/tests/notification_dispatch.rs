@@ -40,7 +40,7 @@ fn all_targets_capable_enabled_instances_only_and_wait_is_silent() {
     roster.configure_client("a".into(), preferences(true));
     roster.configure_client("b".into(), preferences(false));
     roster.configure_client("c".into(), preferences(true));
-    let _a = roster.subscribe_client("windows", "a", true);
+    let _a = roster.subscribe_client("tether", "a", true);
     let _b = roster.subscribe_client("macos", "b", true);
     let _c = roster.subscribe_client("vscode", "c", false);
     let mut policy = Notifications::default();

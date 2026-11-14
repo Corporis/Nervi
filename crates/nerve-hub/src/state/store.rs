@@ -1,6 +1,6 @@
 //! The single write point for every job the hub knows about.
 //!
-//! Ported from `Nerve/Nerve/Store/SubjectStore.swift`, minus everything that is
+//! Ported from the former Swift app's `SubjectStore.swift`, minus everything that is
 //! a surface concern: no ribbon geometry, no status derivation, and no
 //! `ensureLocalActions` — producer actions are echoed verbatim, Open/Copy are
 //! derived where they are used.

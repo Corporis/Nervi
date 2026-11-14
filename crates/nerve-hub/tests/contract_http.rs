@@ -25,7 +25,7 @@
 //!   binary must serve with
 //!   `router.into_make_service_with_connect_info::<SocketAddr>()`. These tests
 //!   inject the extension directly and never bind a port, so they cannot
-//!   collide with a running Nerve.app on 17890.
+//!   collide with a running Nerve on 17890.
 //! * Handlers return `(StatusCode, Json<_>)`: no input may panic, and nothing
 //!   may answer 5xx.
 //!

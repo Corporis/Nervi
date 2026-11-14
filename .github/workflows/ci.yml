@@ -1,13 +1,10 @@
 # Every job is setup, then one `scripts/check.py --job <name>`: the commit hook
-# runs the same function for the job its host can run, so a job here already
-# ran before the push, or is one a Mac cannot run (Windows). A push runs only
-# Windows; the Mac job runs on demand. `scripts/test_check.py` holds this file
+# runs the same function on a Mac, so the job here already ran before the
+# push and runs again only on demand. `scripts/test_check.py` holds this file
 # to that.
 name: CI
 
 on:
-  push:
-    branches: [dev, master]
   workflow_dispatch:
 
 env:
@@ -16,8 +13,6 @@ env:
 jobs:
   macos:
     name: macOS
-    # The commit hook ran this on a Mac already.
-    if: github.event_name != 'push'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -39,28 +34,4 @@ jobs:
           name: nerve-tether-macos
           path: surfaces/tether/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: nerve-tether-web
-          path: surfaces/tether-web/package/
-          if-no-files-found: error
 
-  windows:
-    name: Windows
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2.9.2
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - name: Check
-        run: python scripts/check.py --job windows
-      - uses: actions/upload-artifact@v7
-        with:
-          name: nerve-windows-x64
-          path: package/
-          if-no-files-found: error

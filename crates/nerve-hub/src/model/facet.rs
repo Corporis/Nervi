@@ -1,6 +1,6 @@
 //! Structured facets — the only things a status may be derived from.
 //!
-//! Ported field for field from `Nerve/Nerve/Models/CoreTypes.swift`. Display
+//! Ported field for field from the former Swift app's `CoreTypes.swift`. Display
 //! derivation (`Job.status`, ribbon colours) is deliberately **not** here: the
 //! hub stores facets, surfaces paint them.
 

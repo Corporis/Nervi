@@ -1,6 +1,6 @@
 //! An observation of a job change, or a full snapshot correction.
 //!
-//! Ported from `Nerve/Nerve/Models/Event.swift`, including the legacy wire
+//! Ported from the former Swift app's `Event.swift`, including the legacy wire
 //! names (`subjectId` / `sourceId` / `type` / `subject`) that old producers
 //! still send.
 

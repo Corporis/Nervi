@@ -9,7 +9,7 @@
 Every agent, build, and long job reports through one open protocol into a single strip of color in your menu bar or tmux, and every line of it is open source.
 
 - **Open protocol** — one `POST http://127.0.0.1:17890/v1/snapshot` is the entire integration contract, documented and versioned.
-- **Open surfaces** — the macOS menu bar, the Windows tray, the tmux sidebar, and the VS Code extension are plain clients of the same open stream, so nothing stops you writing another.
+- **Open surfaces** — the macOS menu bar, the tmux sidebar, and the VS Code extension are plain clients of the same open stream, so nothing stops you writing another.
 - **Open by proof** — runtime state lives only in memory on loopback, and the MIT-licensed source that proves it is public.
 
 ## Documentation (website)
@@ -35,7 +35,7 @@ Agent-facing layout: [`CLAUDE.md`](./CLAUDE.md) · [`AGENTS.md`](./AGENTS.md).
 ```bash
 python3 scripts/check.py                         # every check a commit and CI run on this host
 ./scripts/nerve.sh --help                        # dev launcher (explicit flags)
-./scripts/nerve.sh --run                         # build + open Nerve.app
+./scripts/nerve.sh --run                         # build + open the macOS app (GPUI)
 ./scripts/nerve.sh --demo                        # sample jobs (hub must be up)
 ```
 
@@ -46,13 +46,11 @@ CLAUDE.md / AGENTS.md   Agent harness (router)
 .claude/notes/          Passive agent notes
 plugins/nerve/          Marketplace hooks (Claude Node, Codex Python, Grok HTTP)
 crates/                 Rust: nerve-hub (daemon, POST /v1/hook mapper), nerve-surface-core,
-                        nerve-platform, nerve-tmux-surface, nerve-windows-surface
-Nerve/                  macOS menu-bar app (surface)
-surfaces/macos/         macOS menu-bar UI package
+                        nerve-platform, nerve-tmux-surface,
+                        nerve-macos-surface (macOS menu-bar app, GPUI)
 surfaces/tether/        Tether native plugin
-surfaces/tether-web/    Tether web plugin package
 surfaces/tmux/          tmux plugin surface (TPM entry)
-testing/tether/         Tether model and host integration tests
+testing/tether/         Tether model tests
 vsc-ext/                VS Code / Cursor surface (status bar + Activity Bar)
 index/                  Marketing site + /docs SPA
 fixtures/ · scripts/ · assets/

@@ -1,6 +1,6 @@
 //! The unit of work the whole product is about: one job per conversation.
 //!
-//! Wire shape and identity rules ported from `Nerve/Nerve/Models/Subject.swift`.
+//! Wire shape and identity rules ported from the former Swift app's `Subject.swift`.
 //! The derived display `status` is **not** ported — it belongs to surfaces.
 
 use serde::{Deserialize, Serialize};

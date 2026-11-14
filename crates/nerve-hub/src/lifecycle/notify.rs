@@ -56,7 +56,7 @@ impl NotifyPolicy {
 /// ranked, so a label here is never a target on its own: the tmux sidebar
 /// and the GPUI preview draw and do not register as executors. Prefer the
 /// menu bar when it is connected.
-pub(crate) const PREFER: &[&str] = &["macos", "windows", "tether", "vscode", "tmux"];
+pub(crate) const PREFER: &[&str] = &["macos", "tether", "vscode", "tmux"];
 
 /// The lease one frame (or `/v1/health`) carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

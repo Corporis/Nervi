@@ -22,8 +22,8 @@ use crate::frame::{Frame, JobView};
 /// `crates/nerve-hub/src/state/store.rs:457`), so the surface is proved to
 /// tolerate fields it does not model.
 ///
-/// The expected class of each row, and the `Nerve/Nerve/Models/Subject.swift`
-/// line that decides it:
+/// The expected class of each row, and the line of the former Swift app's
+/// `Subject.swift` that decided it (now `crates/nerve-hub/src/model/job.rs`):
 ///
 /// | id | facets | class | Swift |
 /// |----|--------|-------|-------|

@@ -9,10 +9,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly NERVE_BASE="http://127.0.0.1:17890"
 readonly NERVE_FIXTURE="$ROOT/fixtures/demo_snapshot.json"
 readonly NERVE_SURFACE_FIXTURE="$ROOT/fixtures/surface_demo_snapshot.json"
-readonly NERVE_APP="$ROOT/Nerve/build/Build/Products/Debug/Nerve.app"
 readonly NERVE_GPUI_APP="$ROOT/target/Nerve-GPUI.app"
-# The oldest macOS the GPUI preview's Settings helper runs on.
-readonly NERVE_SETTINGS_MIN_MACOS="14.0"
+# The oldest macOS the app's icon is compiled for.
+readonly NERVE_MIN_MACOS="14.0"
 
 # What the EXIT traps below clean up. Script scope on purpose: a trap fires
 # after the function that armed it has returned, and `set -u` turns a local
@@ -54,13 +53,9 @@ Dev launcher and verify harness. Nothing runs unless you pass a flag.
 
 Dev options (combine as needed):
   --build              cargo build --workspace --release
-  --run                build + open Nerve.app (same as --build --app)
-  --app, --macos, --gui build Nerve.app, embed nerve-hub, open the app
-  --gpui               build + open the macOS GPUI preview (quits a running one)
-  --build-gpui         build the macOS GPUI preview bundle; its debug nerve-hub
+  --run, --gpui        build + open the macOS app (quits a running one)
+  --build-gpui         build the macOS app bundle; its debug nerve-hub
                        starts only when no installed hub is found
-  --typecheck-gpui-settings
-                       swiftc -typecheck the GPUI preview's Settings helper
   --tmux               cargo install nerve-hub + nerve-tmux-surface; wire ~/.tmux.conf
   --tmux-reload        tmux source-file ~/.tmux.conf
   --demo               POST fixtures/demo_snapshot.json (hub must already be up)
@@ -72,7 +67,6 @@ Verify / test (each is standalone):
   --verify-tmux        tmux surface E2E (isolated tmux server)
   --verify-vscode      VS Code surface unit tests
   --vscode             watch the VS Code extension (F5 in a vsc-ext window)
-  --test-swift         swiftc unit harness for Hub frame types
   --check-plugin       reject forbidden plugin package files
 
   node scripts/capture-vscode-surface.mjs  capture the VS Code surface screenshot
@@ -118,47 +112,6 @@ nerve_build_rust() {
   echo "Built: $ROOT/target/release/nerve-hub"
 }
 
-# Compile the GPUI preview's Settings helper: the native Settings view with
-# NERVE_SETTINGS_ONLY, which leaves out the menu bar, the panel and the hub
-# client's notifications. Extra arguments pick the output (`-o <path>` to
-# build it, `-typecheck` to only check it). One definition of the source set
-# for `--build-gpui` and `--typecheck-gpui-settings`, so check.py checks
-# exactly what ships.
-nerve_settings_swiftc() {
-  local swiftc sdk platform macro native="$ROOT/Nerve/Nerve"
-  local swift_flags=()
-  swiftc="${SWIFT_EXEC:-$(xcrun --find swiftc)}"
-  sdk="$(xcrun --sdk macosx --show-sdk-path)"
-  platform="$(xcrun --sdk macosx --show-sdk-platform-path)"
-  # Load Apple's built-in macros directly when available, including in
-  # build environments that cannot start the separate Swift plugin server.
-  for macro in "$platform/Developer/usr/lib/swift/host/plugins/"{libObservationMacros,libSwiftUIMacros}.dylib; do
-    if [[ -f "$macro" ]]; then
-      swift_flags+=(-Xfrontend -load-plugin-library -Xfrontend "$macro")
-    fi
-  done
-  "$swiftc" ${swift_flags[@]+"${swift_flags[@]}"} -parse-as-library -swift-version 6 -D NERVE_SETTINGS_ONLY \
-    -sdk "$sdk" \
-    -target "$(uname -m)-apple-macosx${NERVE_SETTINGS_MIN_MACOS}" \
-    -module-cache-path "$ROOT/target/swift-module-cache" \
-    -module-name NerveSettings "$@" \
-    "$native"/App/*.swift "$native"/Models/*.swift "$native"/Store/*.swift \
-    "$native"/Services/*.swift "$native"/Services/Hub/*.swift \
-    "$native"/UI/Onboarding/*.swift "$native"/UI/Ribbon/*.swift "$native"/UI/Panel/*.swift
-}
-
-# Delete each key that is present. PlistBuddy fails its whole run on a
-# missing key, which `set -e` would turn into an aborted build.
-nerve_plist_delete() {
-  local plist="$1" key
-  shift
-  for key in "$@"; do
-    if /usr/libexec/PlistBuddy -c "Print :$key" "$plist" >/dev/null 2>&1; then
-      /usr/libexec/PlistBuddy -c "Delete :$key" "$plist"
-    fi
-  done
-}
-
 # A subshell, not a `{ }` body: the EXIT trap below fires when this subshell
 # exits and cleans up its own `staging`, while it is still in scope. That is
 # the one exception to the script-scope trap convention at the top, and it
@@ -168,33 +121,18 @@ nerve_build_gpui() (
   cd "$ROOT"
   cargo build --locked --target-dir "$ROOT/target" -p nerve-hub -p nerve-macos-surface
 
-  local staging bundle settings native plist
+  local staging bundle
   staging=$(mktemp -d "$ROOT/target/nerve-gpui.XXXXXX")
   trap 'rm -rf -- "$staging"' EXIT
   bundle="$staging/Nerve-GPUI.app"
-  settings="$bundle/Contents/Helpers/Nerve Settings.app"
-  native="$ROOT/Nerve/Nerve"
-  plist="$settings/Contents/Info.plist"
-  mkdir -p "$bundle/Contents/MacOS" "$settings/Contents/MacOS" "$settings/Contents/Resources"
+  mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
   cp "$ROOT/crates/nerve-macos-surface/Info.plist" "$bundle/Contents/Info.plist"
   cp "$ROOT/target/debug/nerve-hub" "$ROOT/target/debug/nerve-macos-surface" "$bundle/Contents/MacOS/"
-  # Share the native Settings view and its resources with the original app.
-  nerve_settings_swiftc -o "$settings/Contents/MacOS/NerveSettings"
-  xcrun actool --compile "$settings/Contents/Resources" --platform macosx \
-    --minimum-deployment-target "$NERVE_SETTINGS_MIN_MACOS" --app-icon AppIcon \
-    --output-partial-info-plist "$staging/assets.plist" "$native/Resources/Assets.xcassets"
-  cp "$native/Info.plist" "$plist"
-  # The helper opens no URLs and is not the Tether companion, so it drops
-  # the keys that would claim either.
-  nerve_plist_delete "$plist" CFBundleURLTypes \
-    TetherCompanionPlugin TetherCompanionExecutable \
-    TetherPublicSettingsKey TetherPublicSettingsFields
-  /usr/libexec/PlistBuddy \
-    -c 'Set :CFBundleExecutable NerveSettings' \
-    -c 'Set :CFBundleIdentifier app.nerve.Nerve.Settings' \
-    -c 'Set :CFBundleName Nerve Settings' \
-    -c "Merge '$staging/assets.plist'" "$plist"
-  codesign --force --sign - "$settings"
+  xcrun actool --compile "$bundle/Contents/Resources" --platform macosx \
+    --minimum-deployment-target "$NERVE_MIN_MACOS" --app-icon AppIcon \
+    --output-partial-info-plist "$staging/assets.plist" \
+    "$ROOT/crates/nerve-macos-surface/assets/Assets.xcassets"
+  /usr/libexec/PlistBuddy -c "Merge '$staging/assets.plist'" "$bundle/Contents/Info.plist"
   # Notification permission is keyed to CFBundleIdentifier
   # (app.nerve.Nerve.GPUI), which the ad-hoc signature carries.
   codesign --force --sign - "$bundle"
@@ -202,13 +140,6 @@ nerve_build_gpui() (
   mv "$bundle" "$NERVE_GPUI_APP"
   echo "Built: $NERVE_GPUI_APP"
 )
-
-nerve_typecheck_gpui_settings() {
-  [[ "$(uname -s)" == Darwin ]] || nerve_fail "the GPUI Settings helper requires macOS"
-  mkdir -p "$ROOT/target"
-  nerve_settings_swiftc -typecheck
-  echo "ok: GPUI Settings helper type-checks"
-}
 
 nerve_inject_demo() {
   local base="$NERVE_BASE"
@@ -308,7 +239,7 @@ PY
 }
 
 nerve_verify_surface() {
-  local app="$NERVE_APP"
+  local app="$NERVE_GPUI_APP"
   local hub="$app/Contents/MacOS/nerve-hub"
   local fixture="$NERVE_FIXTURE"
   local base="$NERVE_BASE"
@@ -325,8 +256,8 @@ nerve_verify_surface() {
   trap cleanup EXIT
 
   echo "== bundled hub =="
-  [[ -d "$app" ]] || nerve_fail "no app bundle at $app — run ./scripts/nerve.sh --run first"
-  [[ -f "$hub" ]] || nerve_fail "no nerve-hub in $app/Contents/MacOS — run ./scripts/nerve.sh --run"
+  [[ -d "$app" ]] || nerve_fail "no app bundle at $app — run ./scripts/nerve.sh --build-gpui first"
+  [[ -f "$hub" ]] || nerve_fail "no nerve-hub in $app/Contents/MacOS — run ./scripts/nerve.sh --build-gpui"
   [[ -x "$hub" ]] || nerve_fail "$hub is not executable"
   "$hub" --help >/dev/null 2>&1 || nerve_fail "$hub did not run"
   echo "ok: $hub"
@@ -371,16 +302,6 @@ if ids != ["demo-agent-1", "demo-build-1"]:
 
 print("ok: GET /v1/jobs ->", len(jobs), "jobs", ids)
 PY
-
-  echo "== no stray ingest-port knob =="
-  local swift_scan=(-rn --include='*.swift' --exclude-dir=build)
-  if grep "${swift_scan[@]}" 'ingestPort' Nerve/; then
-    nerve_fail "the retired local ingest-port knob is still referenced in Nerve/"
-  fi
-  if grep "${swift_scan[@]}" -i 'ingestport' Nerve/ | grep -vE 'remoteIngestPort|localIngestPort'; then
-    nerve_fail "unqualified ingest-port reference in Nerve/"
-  fi
-  echo "ok: only remoteIngestPort / localIngestPort remain"
 
   echo ""
   echo "ALL OK"
@@ -539,67 +460,6 @@ $units"
   echo "ALL OK"
 }
 
-nerve_test_swift() {
-  cd "$ROOT"
-
-  local swift_lang_version="5"
-  local deployment_target="14.0"
-  local target_triple
-  target_triple="$(uname -m)-apple-macosx${deployment_target}"
-  local test_file="Nerve/Tests/FrameDifferTests.swift"
-
-  local sources=()
-  while IFS= read -r f; do sources+=("$f"); done < <(find Nerve/Nerve/Models -name '*.swift' | sort)
-  sources+=(
-    "Nerve/Nerve/Services/Hub/HubFrame.swift"
-    # Local action semantics: which machine a job runs on, and where Open goes.
-    "Nerve/Nerve/Services/ActionService.swift"
-    # The three-way merge that keeps one process from undoing another's settings.
-    "Nerve/Nerve/Store/Persistence.swift"
-    "$test_file"
-  )
-
-  [[ -f "$test_file" ]] || {
-    echo "harness broken: missing $test_file" >&2
-    exit 2
-  }
-
-  local present=() missing=()
-  for f in "${sources[@]}"; do
-    if [[ -f "$f" ]]; then
-      present+=("$f")
-    else
-      missing+=("$f")
-    fi
-  done
-
-  if ((${#missing[@]} > 0)); then
-    echo "note: source(s) not implemented yet:" >&2
-    printf '        %s\n' "${missing[@]}" >&2
-  fi
-
-  local build_dir
-  build_dir="$(mktemp -d "${TMPDIR:-/tmp}/nerve-swift-units.XXXXXX")"
-  trap 'rm -rf "$build_dir"' RETURN
-  local bin="$build_dir/NerveUnitTests"
-
-  echo "swiftc: ${#present[@]} source file(s) -> $bin"
-  if ! swiftc \
-    -parse-as-library \
-    -swift-version "$swift_lang_version" \
-    -target "$target_triple" \
-    -Onone \
-    -module-name NerveUnitTests \
-    -o "$bin" \
-    "${present[@]}"; then
-    echo "RED: swiftc could not build the unit harness" >&2
-    exit 1
-  fi
-
-  echo ""
-  "$bin"
-}
-
 nerve_verify_vscode() {
   echo "== vscode surface unit tests =="
   [[ -f "$ROOT/vsc-ext/package.json" ]] || nerve_fail "no vsc-ext/package.json"
@@ -703,7 +563,6 @@ APPLESCRIPT
 
 # --- main dispatcher ---
 DO_BUILD=0
-DO_APP=0
 DO_BUILD_GPUI=0
 DO_GPUI=0
 DO_TMUX=0
@@ -715,15 +574,11 @@ DO_VERIFY_SURFACE=0
 DO_VERIFY_TMUX=0
 DO_VERIFY_VSCODE=0
 DO_VSCODE=0
-DO_TEST_SWIFT=0
-DO_TYPECHECK_GPUI_SETTINGS=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build) DO_BUILD=1 ;;
-    --run) DO_BUILD=1; DO_APP=1 ;;
-    --app|--macos|--gui) DO_APP=1 ;;
-    --gpui) DO_BUILD_GPUI=1; DO_GPUI=1 ;;
+    --run|--gpui) DO_BUILD_GPUI=1; DO_GPUI=1 ;;
     --build-gpui) DO_BUILD_GPUI=1 ;;
     --tmux) DO_TMUX=1 ;;
     --tmux-reload) DO_TMUX_RELOAD=1 ;;
@@ -734,8 +589,6 @@ while [[ $# -gt 0 ]]; do
     --verify-tmux) DO_VERIFY_TMUX=1 ;;
     --verify-vscode) DO_VERIFY_VSCODE=1 ;;
     --vscode) DO_VSCODE=1 ;;
-    --test-swift) DO_TEST_SWIFT=1 ;;
-    --typecheck-gpui-settings) DO_TYPECHECK_GPUI_SETTINGS=1 ;;
     --check-plugin) python3 -B "$ROOT/scripts/check-plugin.py"; exit $? ;;
     -h|--help) nerve_usage; exit 0 ;;
     *)
@@ -747,36 +600,16 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ $DO_BUILD -eq 0 && $DO_APP -eq 0 && $DO_BUILD_GPUI -eq 0 && $DO_TMUX -eq 0 && $DO_TMUX_RELOAD -eq 0 && $DO_DEMO -eq 0 && $DO_DEMO_SURFACES -eq 0 \
+if [[ $DO_BUILD -eq 0 && $DO_BUILD_GPUI -eq 0 && $DO_TMUX -eq 0 && $DO_TMUX_RELOAD -eq 0 && $DO_DEMO -eq 0 && $DO_DEMO_SURFACES -eq 0 \
   && $DO_VERIFY_LOOP -eq 0 && $DO_VERIFY_SURFACE -eq 0 && $DO_VERIFY_TMUX -eq 0 \
-  && $DO_VERIFY_VSCODE -eq 0 && $DO_VSCODE -eq 0 && $DO_TEST_SWIFT -eq 0 \
-  && $DO_TYPECHECK_GPUI_SETTINGS -eq 0 ]]; then
+  && $DO_VERIFY_VSCODE -eq 0 && $DO_VSCODE -eq 0 ]]; then
   nerve_usage
   exit 2
 fi
 
-if [[ $DO_BUILD -eq 1 || $DO_APP -eq 1 ]]; then
+if [[ $DO_BUILD -eq 1 ]]; then
   echo "== build rust workspace =="
   nerve_build_rust
-fi
-
-if [[ $DO_APP -eq 1 ]]; then
-  echo "== build + launch macOS app =="
-  app="$NERVE_APP"
-  cd "$ROOT/Nerve"
-  xcodebuild -scheme Nerve -configuration Debug -derivedDataPath build -quiet build
-  rm -f "$app/Contents/MacOS/nerve-hub"
-  cp "$ROOT/target/release/nerve-hub" "$app/Contents/MacOS/nerve-hub"
-  chmod +x "$app/Contents/MacOS/nerve-hub"
-  codesign --force --sign - --preserve-metadata=entitlements,requirements,flags "$app"
-  # `open` of a running app only activates it — the just-built binary would
-  # never replace the instance already in the menu bar.
-  if pgrep -x Nerve >/dev/null 2>&1; then
-    killall Nerve 2>/dev/null || true
-    sleep 0.4
-  fi
-  open "$app"
-  echo "Nerve.app launched (ingest $NERVE_BASE)"
 fi
 
 if [[ $DO_BUILD_GPUI -eq 1 ]]; then
@@ -784,10 +617,10 @@ if [[ $DO_BUILD_GPUI -eq 1 ]]; then
 fi
 
 if [[ $DO_GPUI -eq 1 ]]; then
-  # Same as Nerve.app above: `open` would only activate the old process.
-  # The hub is not one of these names; it keeps running.
-  if pgrep -x nerve-macos-surface >/dev/null 2>&1 || pgrep -x NerveSettings >/dev/null 2>&1; then
-    killall nerve-macos-surface NerveSettings 2>/dev/null || true
+  # `open` of a running app only activates it — the just-built binary would
+  # never replace it. The hub is not this name; it keeps running.
+  if pgrep -x nerve-macos-surface >/dev/null 2>&1; then
+    killall nerve-macos-surface 2>/dev/null || true
     sleep 0.4
   fi
   open "$NERVE_GPUI_APP"
@@ -839,14 +672,6 @@ fi
 
 if [[ $DO_VSCODE -eq 1 ]]; then
   nerve_vscode_watch
-fi
-
-if [[ $DO_TEST_SWIFT -eq 1 ]]; then
-  nerve_test_swift
-fi
-
-if [[ $DO_TYPECHECK_GPUI_SETTINGS -eq 1 ]]; then
-  nerve_typecheck_gpui_settings
 fi
 
 echo "done"

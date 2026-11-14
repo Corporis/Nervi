@@ -27,9 +27,10 @@ tray-icon = { version = "0.25.1", default-features = false }
 # Hub-projected job fixtures for the panel list tests.
 nerve-surface-core = { path = "../nerve-surface-core", features = ["testkit"] }
 
-# The workspace forbids `unsafe`. A notification delegate, block observers
-# and NSAppleScript need a little, so this crate restates the workspace lint as
-# `deny` and allows `unsafe_code` only in the modules that call them
-# (`notifications::center`, `observers`, `terminal_tab`), with SAFETY notes.
+# The workspace forbids `unsafe`. A notification delegate, block observers,
+# NSAppleScript and writing the settings blob need a little, so this crate
+# restates the workspace lint as `deny` and allows `unsafe_code` only in the
+# modules that call them (`notifications::center`, `observers`,
+# `terminal_tab`, `settings_blob`), with SAFETY notes.
 [lints.rust]
 unsafe_code = "deny"

@@ -7,19 +7,16 @@ use serde::Deserialize;
 
 use crate::settings_blob;
 
-/// The preview's own overrides live in the shared suite beside the blob,
-/// under `nerve.gpui.*`: the preview is their one writer, as Nerve.app and
-/// Nerve Settings are the blob's (`SettingsBlob.merged`). Each is read over
-/// the blob's field of the same name, and Swift's `SettingsStore` absorbs it
-/// into the blob and clears it (`PreviewOverride` in `Persistence.swift`).
+/// Keys an earlier build kept beside the blob, under `nerve.gpui.*`, while
+/// another app owned the blob. Each wins over the blob's field once, is
+/// written into it, and is removed ([`Preferences::load`]).
 const PANEL_WIDTH: &str = "nerve.gpui.panelWidth";
 const PANEL_HEIGHT: &str = "nerve.gpui.panelHeight";
 const PANEL_GROUP: &str = "nerve.gpui.panelGroupMode";
 /// Only ever written `true`: the blob's flag OR this one.
 const FIRST_RUN: &str = "nerve.gpui.hasCompletedFirstRun";
-/// Fitting the panel to its rows has no Swift counterpart to absorb it, so
-/// it stays the preview's own.
 const FIT_PANEL: &str = "nerve.gpui.fitPanel";
+const RETIRED_KEYS: [&str; 5] = [PANEL_WIDTH, PANEL_HEIGHT, PANEL_GROUP, FIRST_RUN, FIT_PANEL];
 
 /// The smallest and largest panel width, in points: Swift's
 /// `SettingsStore.panelWidthRange`.
@@ -89,13 +86,24 @@ impl Preferences {
                 }
             })
             .unwrap_or_default();
-        if let Some(suite) = settings_blob::suite() {
+        let read = prefs.clamped();
+        if let Some(suite) = settings_blob::suite()
+            && RETIRED_KEYS
+                .iter()
+                .any(|key| suite.objectForKey(&NSString::from_str(key)).is_some())
+        {
             prefs.apply_overrides(&suite);
+            prefs = prefs.clamped();
+            settings_blob::merge(prefs.panel_fields());
+            for key in RETIRED_KEYS {
+                suite.removeObjectForKey(&NSString::from_str(key));
+            }
+            return prefs;
         }
-        prefs.clamped()
+        read
     }
 
-    /// The preview's own keys win over the blob where they are set.
+    /// The retired keys win over the blob where they are set.
     fn apply_overrides(&mut self, suite: &NSUserDefaults) {
         let has = |key: &NSString| suite.objectForKey(key).is_some();
         let key = NSString::from_str(PANEL_WIDTH);
@@ -131,52 +139,43 @@ impl Preferences {
         self
     }
 
-    /// Write the preview's own keys that changed; never the blob.
+    /// Save what the panel itself changes: its size, its grouping, whether
+    /// it fits its rows, and the finished welcome.
     pub(crate) fn save_changes(self, previous: Self) {
-        let Some(suite) = settings_blob::suite() else {
-            return;
-        };
-        for (key, value, previous) in [
-            (PANEL_WIDTH, self.panel_width, previous.panel_width),
-            (PANEL_HEIGHT, self.panel_height, previous.panel_height),
-        ] {
-            if value != previous {
-                suite.setFloat_forKey(value, &NSString::from_str(key));
-            }
+        let changed: Vec<_> = self
+            .panel_fields()
+            .into_iter()
+            .zip(previous.panel_fields())
+            .filter(|(now, before)| now.1 != before.1)
+            .map(|(now, _)| now)
+            .collect();
+        if !changed.is_empty() {
+            settings_blob::merge(changed);
         }
-        if self.has_completed_first_run && !previous.has_completed_first_run {
-            suite.setBool_forKey(true, &NSString::from_str(FIRST_RUN));
-        }
-        if self.fit_panel != previous.fit_panel {
-            suite.setBool_forKey(self.fit_panel, &NSString::from_str(FIT_PANEL));
-        }
-        if self.panel_group_mode != previous.panel_group_mode {
-            suite.setInteger_forKey(
-                group_code(self.panel_group_mode),
-                &NSString::from_str(PANEL_GROUP),
-            );
-        }
+    }
+
+    /// The blob fields the panel writes, as the blob spells them.
+    fn panel_fields(self) -> [(&'static str, serde_json::Value); 5] {
+        use serde_json::json;
+        [
+            ("panelWidth", json!(self.panel_width)),
+            ("panelHeight", json!(self.panel_height)),
+            ("panelGroupMode", json!(self.panel_group_mode.key())),
+            ("fitPanel", json!(self.fit_panel)),
+            ("hasCompletedFirstRun", json!(self.has_completed_first_run)),
+        ]
     }
 }
 
-/// `nerve.gpui.panelGroupMode` as Swift's `SettingsStore` reads it: 1-based,
-/// 0 (absent) for none.
+/// The retired `nerve.gpui.panelGroupMode`: 1-based, 0 (absent) for none.
 fn group_mode(code: isize) -> Option<GroupMode> {
     let index = usize::try_from(code).ok()?.checked_sub(1)?;
     GroupMode::ALL.get(index).copied()
 }
 
-fn group_code(mode: GroupMode) -> isize {
-    match mode {
-        GroupMode::Priority => 1,
-        GroupMode::Status => 2,
-        GroupMode::Machine => 3,
-    }
-}
-
 impl gpui::Global for Preferences {}
 
-/// A value this build does not know (a newer Swift enum case, say) costs
+/// A value this build does not know (one a newer Nerve wrote, say) costs
 /// that one field its default, not the whole blob.
 fn known_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
@@ -189,13 +188,21 @@ where
 
 const DEFAULT_PANEL_COLUMNS: [bool; 4] = [true, true, false, true];
 
+/// The panel's columns in the order `panel_columns` keeps them, as the blob
+/// spells each and as Settings names it.
+pub(crate) const PANEL_COLUMNS: [(&str, &str); 4] = [
+    ("name", "Name"),
+    ("summary", "Activity"),
+    ("machine", "Machine"),
+    ("updated", "Updated"),
+];
+
 fn deserialize_panel_columns<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<[bool; 4], D::Error> {
     let saved = Option::<Vec<String>>::deserialize(deserializer)?.unwrap_or_default();
     // The Swift store keeps this order and drops the retired producer/status columns.
-    let columns = ["name", "summary", "machine", "updated"]
-        .map(|column| saved.iter().any(|value| value == column));
+    let columns = PANEL_COLUMNS.map(|(column, _)| saved.iter().any(|value| value == column));
     Ok(if columns.contains(&true) {
         columns
     } else {
@@ -213,6 +220,25 @@ pub(crate) enum MemberVisibility {
 }
 
 impl MemberVisibility {
+    pub(crate) const ALL: [Self; 3] = [Self::Never, Self::Attention, Self::All];
+
+    /// How the blob spells it, and how Settings names it.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Attention => "attention",
+            Self::All => "all",
+        }
+    }
+
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Never => "Groups Only",
+            Self::Attention => "Problems & Attention",
+            Self::All => "All Members",
+        }
+    }
+
     pub(crate) fn shows(self, status: StatusClass) -> bool {
         match self {
             Self::Never => false,
@@ -233,6 +259,50 @@ pub(crate) enum RibbonMotion {
     Full,
 }
 
+impl RibbonMotion {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::TransitionsOnly,
+        Self::Breathe,
+        Self::Shimmer,
+        Self::StatusPulse,
+        Self::Full,
+    ];
+
+    /// How the blob spells it.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::TransitionsOnly => "transitionsOnly",
+            Self::Breathe => "breathe",
+            Self::Shimmer => "shimmer",
+            Self::StatusPulse => "statusPulse",
+            Self::Full => "full",
+        }
+    }
+
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::TransitionsOnly => "Transitions Only",
+            Self::Breathe => "Breathe",
+            Self::Shimmer => "Shimmer",
+            Self::StatusPulse => "Status Pulse",
+            Self::Full => "Full",
+        }
+    }
+
+    /// What the ribbon does in it.
+    pub(crate) fn help(self) -> &'static str {
+        match self {
+            Self::TransitionsOnly => {
+                "The ribbon eases when something changes and is still otherwise."
+            }
+            Self::Breathe => "Running work gently brightens and dims.",
+            Self::Shimmer => "A soft highlight sweeps the ribbon while work is open.",
+            Self::StatusPulse => "Running breathes, attention blinks softly, problems pulse.",
+            Self::Full => "Shimmer, plus pulses on running, attention and problems.",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum GroupMode {
@@ -245,6 +315,15 @@ pub(crate) enum GroupMode {
 
 impl GroupMode {
     pub(crate) const ALL: [Self; 3] = [Self::Priority, Self::Status, Self::Machine];
+
+    /// How the blob spells it.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Priority => "priority",
+            Self::Status => "status",
+            Self::Machine => "machine",
+        }
+    }
 
     pub(crate) fn title(self) -> &'static str {
         match self {
@@ -324,10 +403,9 @@ mod tests {
     }
 
     #[test]
-    fn the_group_override_round_trips_through_swifts_codes() {
-        for mode in GroupMode::ALL {
-            assert!(group_mode(group_code(mode)) == Some(mode));
-        }
+    fn the_retired_group_key_reads_its_one_based_codes() {
+        assert!(group_mode(1) == Some(GroupMode::Priority));
+        assert!(group_mode(3) == Some(GroupMode::Machine));
         assert!(group_mode(0).is_none());
         assert!(group_mode(-1).is_none());
         assert!(group_mode(4).is_none());

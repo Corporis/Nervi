@@ -1,4 +1,6 @@
-//! Picks up settings changed by Nerve.app or Nerve Settings while this runs.
+//! Picks up settings another process changed while this runs — an older
+//! Nerve still installed, or `defaults write`. Settings here applies its own
+//! writes at once (`app::settings_changed`).
 //!
 //! Why a poll of the blob's bytes: `NSUserDefaultsDidChangeNotification`
 //! fires only for changes made in this process, and KVO cannot observe the
@@ -11,26 +13,18 @@
 use std::time::Duration;
 
 use gpui::App;
-use objc2_app_kit::NSRunningApplication;
-use objc2_foundation::NSString;
 
 use crate::settings_blob;
 
-/// The Settings helper inside this bundle.
-pub(crate) const SETTINGS_BUNDLE_ID: &str = "app.nerve.Nerve.Settings";
-/// While the helper is open, a slider should move the ribbon live.
-const HELPER_OPEN_POLL: Duration = Duration::from_millis(400);
-/// Otherwise a change from Nerve.app only has to arrive soon.
-const IDLE_POLL: Duration = Duration::from_secs(2);
+/// A change from elsewhere only has to arrive soon.
+const POLL: Duration = Duration::from_secs(2);
 
 /// Call `on_change` after every change to the shared blob, forever.
 pub(crate) fn watch(cx: &mut App, on_change: fn(&mut App)) {
     cx.spawn(async move |cx| {
         let mut last = settings_blob::read();
         loop {
-            cx.background_executor()
-                .timer(poll_interval(helper_open()))
-                .await;
+            cx.background_executor().timer(POLL).await;
             let blob = settings_blob::read();
             if blob != last {
                 last = blob;
@@ -39,28 +33,4 @@ pub(crate) fn watch(cx: &mut App, on_change: fn(&mut App)) {
         }
     })
     .detach();
-}
-
-fn helper_open() -> bool {
-    let id = NSString::from_str(SETTINGS_BUNDLE_ID);
-    !NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).is_empty()
-}
-
-fn poll_interval(helper_open: bool) -> Duration {
-    if helper_open {
-        HELPER_OPEN_POLL
-    } else {
-        IDLE_POLL
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settings_poll_fast_only_while_the_helper_is_open() {
-        assert!(poll_interval(true) < poll_interval(false));
-        assert_eq!(poll_interval(true), HELPER_OPEN_POLL);
-    }
 }

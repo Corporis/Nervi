@@ -24,7 +24,6 @@ npm test
 | `/docs/ingest` | Ingest API |
 | `/docs/tmux` | tmux surface |
 | `/docs/vscode` | VS Code surface |
-| `/docs/windows` | Windows surface |
 | `/docs/privacy` | Privacy |
 
 Handbook body: [`src/docs/content.ts`](./src/docs/content.ts).  
