@@ -1,8 +1,7 @@
 //! The alias the hub reports for *this* machine.
 //!
-//! Ported from `LocalMachine.alias` (`MachineConfig.swift:92`): the Bonjour
-//! LocalHostName when macOS can name one, else the short hostname, else
-//! `local` — sanitised to the characters an alias may contain.
+//! The Bonjour LocalHostName when macOS can name one, else the short hostname,
+//! else `local` — sanitised to the characters an alias may contain.
 //!
 //! Resolution is a subprocess, so it happens once, at assembly: the store owns
 //! the resulting string and nothing asks the OS again.
@@ -64,7 +63,7 @@ impl LocalAlias {
         (!line.is_empty()).then_some(line)
     }
 
-    /// Alphanumerics plus `.`, `-` and `_` (`MachineConfig.swift:76`).
+    /// Alphanumerics plus `.`, `-` and `_`.
     fn sanitize(raw: &str) -> String {
         raw.trim()
             .chars()

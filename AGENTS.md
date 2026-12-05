@@ -4,12 +4,13 @@ Agent entry for Codex / Grok / other harnesses. Same contract as [`CLAUDE.md`](.
 
 ## Repo map
 
-- **macOS app:** `crates/nerve-macos-surface/` (Rust, GPUI; display surface)
+- **macOS app:** `crates/nerve-macos-surface/` → `Nerve.app` (Rust + GPUI; display surface)
 - **Surfaces:** `surfaces/tether/`, `surfaces/tmux/` — named for their host app
 - **Tether tests:** `testing/tether/` — model tests
+- **Plugin tests:** `testing/plugin/`
 - **VS Code surface:** `vsc-ext/` (rslib/rspack; `cd vsc-ext && npm test`)
 - **Plugin:** `plugins/nerve/hooks/` — Claude `nerve.js` (Node exec), Codex `nerve.py` (python3), Grok `grok-post.js` (command POST; Grok `type: http` cannot reach loopback)
-- **Hook tests:** `python3 sources/agents/tests/test_nerve_hook.py` · `node --test plugins/nerve/hooks/nerve.test.js`
+- **Hook tests:** `python3 testing/plugin/test_nerve_hook.py` · `node --test plugins/nerve/hooks/nerve.test.js`
 - **Public docs (website only):** `index/src/docs/content.ts` → `/docs/*`
 - **Agent notes:** `.claude/notes/`
 

@@ -1,7 +1,7 @@
 //! Event name + structured fields → main-session facets.
 //!
-//! Status is never inferred from free-text titles. Vocabulary matches
-//! the former Python mapper (removed). Host HTTP / `nerve-hub hook` feed this.
+//! Status is never inferred from free-text titles. Host HTTP / `nerve-hub hook`
+//! feed this.
 
 use serde_json::Value;
 

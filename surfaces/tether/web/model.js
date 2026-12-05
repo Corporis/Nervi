@@ -20,13 +20,6 @@
       || new Set(frame.jobs.map(job => job.id)).size !== frame.jobs.length) throw new Error('Invalid hub snapshot');
     return frame.jobs.map(job => ({...job, status: classify(job)}));
   }
-  function select(jobs, filter = 'all', query = '') {
-    const needle = query.trim().toLocaleLowerCase();
-    return jobs.filter(job => (filter === 'all' || job.status === filter)
-      && (!needle || [job.name, job.display.machineLabel, job.producer?.name,
-        job.producer?.id, job.location?.openURL, job.location?.logPath, job.location?.focusHint,
-        activity(job)].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(needle))));
-  }
   const motionStyles = ['transitionsOnly', 'breathe', 'shimmer', 'statusPulse', 'full'];
   function preferences(raw = {}) {
     const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -55,11 +48,22 @@
     return { ...flags, enabled: authorized && raw.notificationsPaused !== true && Object.values(flags).some(Boolean),
       sound: raw.notificationSoundEnabled !== false, longSuccessSeconds: raw.longTaskSuccessThresholdSeconds ?? 300,
       dndEnabled: raw.dndEnabled === true, dndStart: raw.dndStartMinutes ?? 1320, dndEnd: raw.dndEndMinutes ?? 480,
-      utcOffsetMinutes, mutedSources: raw.mutedSourceIds ?? [], mutedProjects: raw.mutedProjectIds ?? [] };
+      utcOffsetMinutes, mutedProducers: raw.mutedProducerIds ?? [], mutedProjects: raw.mutedProjectIds ?? [] };
   }
   // `problem` is a failure the host should say beside the counts, such as hub
   // notification settings that could not be sent.
-  function status(jobs, connected, summary = {}, prefs = preferences(), reducedMotion = false, problem = '') {
+  // On a dark background every status colour is lifted 4% toward white, as the
+  // macOS ribbon draws it (`Palette::shown`).
+  const darkLift = .04;
+  function shown(palette, dark) {
+    if (!dark) return palette;
+    return palette.map(color => [16, 8, 0].reduce((lifted, shift) => {
+      const channel = (color >> shift) & 0xff;
+      return lifted * 256 + Math.round(channel + (255 - channel) * darkLift);
+    }, 0));
+  }
+  function status(jobs, connected, summary = {}, prefs = preferences(), reducedMotion = false, problem = '', dark = false) {
+    const palette = shown(prefs.palette, dark);
     const counts = order.map(name => summary.counts?.[name] || 0);
     const total = summary.total || 0;
     // Same length curve and default scale as the macOS ribbon, minus its 2pt inset on each side.
@@ -74,12 +78,12 @@
       label: (connected ? `Nerve · ${total} jobs · ${counts[1]} need you · ${counts[3]} running` : 'Nerve · Disconnected')
         + (problem ? ` · ${problem}` : ''),
       hidden: connected && total === 0 && prefs.hideWhenIdle,
-      segments: connected ? ribbonSegments(jobs, prefs) : [],
+      segments: connected ? ribbonSegments(jobs, prefs, palette) : [],
       ribbon: { width: width - 4, thickness: prefs.thickness, motion,
-        idleColor: prefs.palette[order.indexOf('inactive')] }
+        idleColor: palette[order.indexOf('inactive')] }
     };
   }
-  function ribbonSegments(jobs, prefs) {
+  function ribbonSegments(jobs, prefs, palette) {
     const runs = [];
     const counts = new Map();
     let total = 0;
@@ -108,13 +112,12 @@
       return 0;
     });
     return visible.map(([status, count], index) => ({
-      color: prefs.palette[order.indexOf(status)], status,
+      color: palette[order.indexOf(status)], status,
       weight: minima[index] || count / freeCount * Math.max(.0001, 1 - reserved)
     }));
   }
   function isStatusPhrase(value) { return statusPhrases.has(value.trim().toLowerCase()); }
   function activity(job) { return job.display?.activity || ''; }
-  // What the list says when a search or the whole queue is empty.
   const groupModes = [
     { id: 'machine', title: 'Machine' },
     { id: 'priority', title: 'Priority' },
@@ -171,20 +174,6 @@
     const roots = jobs.filter(job => job.display.role !== 'member' &&
       (matches.has(job.id) || children.has(job.id)));
     return { groups: sections(roots, mode, machines, includeEmpty), children };
-  }
-  function listEmptyCopy(filter, query, total) {
-    if (String(query || '').trim()) return 'No matching jobs';
-    const phrases = {
-      problem: 'No problem jobs',
-      attention: 'Nothing needs you',
-      waiting: 'Nothing waiting',
-      running: 'Nothing running',
-      monitor: 'Nothing to monitor',
-      success: 'Nothing completed',
-      inactive: 'Nothing idle',
-    };
-    if (filter && filter !== 'all') return phrases[filter] || 'No matching jobs';
-    return total > 0 ? 'No matching jobs' : 'No active jobs';
   }
   // Where a click should land: the terminal the hub named, else the workspace.
   function jump(job) {
@@ -288,11 +277,11 @@
     notifyUnresponsive: isFlag, notifyLongSuccess: isFlag, notifyTurnComplete: isFlag,
     longTaskSuccessThresholdSeconds: value => Number.isFinite(value) && value >= 0,
     dndEnabled: isFlag, dndStartMinutes: isMinute, dndEndMinutes: isMinute,
-    mutedSourceIds: isNames, mutedProjectIds: isNames,
+    mutedProducerIds: isNames, mutedProjectIds: isNames,
   };
   // The host refuses a stored value over 64 KiB; long mute lists are dropped first.
   const notificationStoreBytes = 32 * 1024;
-  const droppedFirst = ['mutedProjectIds', 'mutedSourceIds'];
+  const droppedFirst = ['mutedProjectIds', 'mutedProducerIds'];
   function notificationFieldsOf(raw) {
     return Object.fromEntries(Object.entries(notificationFields)
       .filter(([name, valid]) => valid(raw?.[name]))
@@ -338,7 +327,153 @@
       },
     };
   }
-  const api = { order, labels, colors, groupModes, classify, jobs, select, sections, tallies, taskTree, status, preferences, notificationPreferences, activity, isStatusPhrase, listEmptyCopy, jump, tabIndicators, takeNotifications, groupingPreference, notificationMemory };
+  // What to say when PUT /v1/clients/tether failed, or '' when there is nothing
+  // to act on: notifications are off, so where their settings went does not
+  // matter; or the hub is down, which the connection already says.
+  function settingsProblem(error, { live, wanted }) {
+    if (!error || !live || !wanted) return '';
+    if (error.message === 'consentDenied' || error.message === 'permissionDenied') {
+      return 'Tether shows no Nerve notifications: its network access was revoked · Settings → Extensions → Nerve → Network Access → Allow…';
+    }
+    return 'Could not send notification settings to Nerve hub · trying again';
+  }
+  // The list Tether draws over the ribbon (`panel.set`), and what each press id means.
+  // Tether refuses a whole panel over its limits, so this stays inside them.
+  const panelLimits = { rows: 256, text: 1000, id: 128 };
+  const groupCycle = ['priority', 'status', 'machine'];
+  // The group button steps through the modes in this order.
+  function nextGroup(mode) {
+    return groupCycle[(groupCycle.indexOf(mode) + 1) % groupCycle.length];
+  }
+  function plain(value) {
+    return String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, panelLimits.text);
+  }
+  function relativeTime(value, now) {
+    const ms = new Date(value).getTime();
+    if (!Number.isFinite(ms)) return '';
+    const seconds = Math.round((now - ms) / 1000);
+    const abs = Math.abs(seconds);
+    const [count, unit] = abs < 45 ? [abs, 'sec'] : abs < 3600 ? [Math.round(abs / 60), 'min']
+      : abs < 86400 ? [Math.round(abs / 3600), 'hr'] : abs < 86400 * 7 ? [Math.round(abs / 86400), 'day']
+      : [Math.round(abs / (86400 * 7)), 'wk'];
+    return seconds < 0 ? `in ${count} ${unit}` : `${count} ${unit} ago`;
+  }
+  // Same clock the macOS row uses: endedAt, else startedAt, else updatedAt.
+  function rowInstant(job) {
+    if (job.lifecycle === 'ended' && job.endedAt) return job.endedAt;
+    return job.startedAt || job.updatedAt || '';
+  }
+  function clockTime(value) {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  }
+  // Copy and Log are the actions a surface performs; the rest are not offered.
+  function rowActions(job, localMachine) {
+    return (job.actions || []).filter(action => action.state === 'available' && !action.destructive
+      && !action.confirmationRequired && (action.kind === 'copy_summary' || (action.kind === 'open_logs'
+        && job.location?.logPath && job.display.machineGroup === localMachine)));
+  }
+  function copyText(job) {
+    const title = job.name || job.id;
+    const detail = job.current?.summary ?? job.current?.name ?? job.attention?.title;
+    return detail ? `${title} — ${detail}` : title;
+  }
+  /* state: {jobs, machines, summary, phase, phaseLabel, problem, prefs, group, expanded:Set,
+     selected, dark, now, localMachine}. Returns {panel, presses: Map(id → {kind, job?})}. */
+  function panel(state) {
+    const palette = shown(state.prefs.palette, state.dark);
+    const color = name => palette[order.indexOf(name)];
+    const presses = new Map();
+    const press = (kind, job) => {
+      const id = `${kind}:${presses.size}`;
+      presses.set(id, { kind, job });
+      return id;
+    };
+    const live = state.phase === 'live';
+    const { running, attention } = tallies(state.summary);
+    const phaseColor = { live: 'success', connecting: 'waiting', offline: 'problem', invalid: 'problem' }[state.phase] || 'attention';
+    const groupTitle = groupModes.find(mode => mode.id === state.group)?.title || 'Priority';
+    const nextTitle = groupModes.find(mode => mode.id === nextGroup(state.group)).title;
+    const toolbar = [
+      { type: 'dot', color: color(live ? 'running' : phaseColor), help: plain(state.phaseLabel) },
+      { type: 'text', text: live ? `${running} running` + (attention ? ` · ${attention} need you` : '') : plain(state.phaseLabel),
+        style: live ? 'body' : 'subtle' },
+      ...(state.problem ? [{ type: 'symbol', name: 'exclamationmark.triangle', tone: 'warning', help: plain(state.problem) }] : []),
+      { type: 'spacer' },
+      { type: 'button', id: 'group', symbol: 'line.3.horizontal.decrease', help: `Grouped by ${groupTitle} · group by ${nextTitle}` },
+      { type: 'button', id: 'refresh', symbol: 'arrow.clockwise', help: live ? 'Ask the hub to reap dead jobs and republish' : 'Reconnect to Nerve hub' },
+      { type: 'button', id: 'clear', symbol: 'trash', help: 'Clear all jobs from memory', enabled: live && state.jobs.length > 0 },
+      { type: 'button', id: 'settings', symbol: 'gearshape', help: 'Open Nerve Settings' },
+    ];
+    const rows = [];
+    const columns = state.prefs.columns;
+    const jobRow = (job, member) => {
+      const name = plain(job.name || job.id);
+      const said = activity(job);
+      const when = rowInstant(job);
+      const open = state.expanded.has(job.id);
+      const offline = job.display.sourceOnline === false;
+      const label = [name, job.display.statusLabel, job.display.machineLabel,
+        offline ? 'Machine offline · last snapshot' : '', 'Open session'].filter(Boolean).join(' · ');
+      const row = [
+        { type: 'dot', color: color(job.status), help: plain(job.display.statusLabel || labels[order.indexOf(job.status)]) },
+        { type: 'text', text: (member ? '↳ ' : '') + name, style: offline ? 'subtle' : 'body',
+          press: press('open', job), help: plain(label) },
+      ];
+      if (columns.includes('summary') && said && !isStatusPhrase(said)) row.push({ type: 'text', text: plain(said), style: 'subtle' });
+      row.push({ type: 'spacer' });
+      if (columns.includes('machine') && job.display.machineLabel) row.push({ type: 'text', text: plain(job.display.machineLabel), style: 'subtle' });
+      if (columns.includes('updated') && when) {
+        row.push({ type: 'text', text: relativeTime(when, state.now), style: 'subtle', help: plain(new Date(when).toLocaleString()) });
+      }
+      row.push({ type: 'button', id: press('more', job), symbol: open ? 'chevron.down' : 'chevron.right', help: open ? 'Hide details' : 'Details' });
+      rows.push(row);
+      if (open) details(job);
+    };
+    const details = job => {
+      const lines = [];
+      const said = activity(job);
+      if (said) lines.push([{ type: 'text', text: plain(said), style: 'subtle' }]);
+      const context = job.producer?.name || job.producer?.id;
+      if (context) lines.push([{ type: 'text', text: plain(context), style: 'subtle' }]);
+      for (const value of new Set([job.location?.focusHint, job.location?.logPath, job.location?.openURL].filter(Boolean))) {
+        lines.push([{ type: 'text', text: plain(value), style: 'mono' }]);
+      }
+      const actions = rowActions(job, state.localMachine).map(action => action.kind === 'copy_summary'
+        ? { type: 'button', id: press('copy', job), symbol: 'doc.on.doc', help: plain(action.title || 'Copy summary') }
+        : { type: 'button', id: press('logs', job), symbol: 'doc.text.magnifyingglass', help: plain(action.title || 'Show log') });
+      if (actions.length) lines.push([{ type: 'spacer' }, ...actions]);
+      for (const entry of Array.isArray(job.timeline) ? job.timeline : []) {
+        const time = clockTime(entry.timestamp);
+        lines.push([{ type: 'text', text: plain(`${time ? time + '  ' : ''}${entry.title || entry.kind || ''}`), style: 'subtle' }]);
+      }
+      rows.push(...lines);
+    };
+    const roots = state.group === 'machine';
+    const { groups, children } = taskTree(state.jobs, state.jobs, state.machines, state.group, roots,
+      state.prefs.members, state.selected);
+    for (const section of groups) {
+      rows.push([{ type: 'header', text: plain(section.title || section.id) }]);
+      if (!section.jobs.length) rows.push([{ type: 'text', text: 'No jobs on this machine', style: 'subtle' }]);
+      for (const job of section.jobs) {
+        jobRow(job, false);
+        const members = children.get(job.id) || [];
+        if (state.expanded.has(job.id) || members.some(member => member.id === state.selected)) {
+          for (const member of members) jobRow(member, true);
+        }
+      }
+    }
+    if (rows.length > panelLimits.rows) {
+      const hidden = rows.length - panelLimits.rows + 1;
+      rows.length = panelLimits.rows - 1;
+      rows.push([{ type: 'text', text: `${hidden} more rows`, style: 'subtle' }]);
+    }
+    const empty = { title: live ? 'No active jobs' : plain(state.phaseLabel),
+      symbol: live ? 'tray' : 'bolt.horizontal.circle' };
+    return { panel: { toolbar, rows, empty }, presses };
+  }
+  const api = { order, labels, colors, shown, groupModes, classify, jobs, sections, tallies, taskTree, status, preferences, notificationPreferences, activity, isStatusPhrase, jump, tabIndicators, panel, nextGroup, settingsProblem, copyText, takeNotifications, groupingPreference, notificationMemory };
   root.NerveModel = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

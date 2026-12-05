@@ -1,4 +1,4 @@
-//! The preview's composition root: the menu bar item, the hub reader, the panel.
+//! The app's composition root: the menu bar item, the hub reader, the panel.
 
 use std::{
     error::Error,
@@ -14,17 +14,18 @@ use gpui::{
 };
 use nerve_surface_core::{
     action::RowAction,
+    frame::JobView,
     locate::{FileProbe, HubLocator},
     log::Throttle,
     panel::can_reopen,
-    store::{JobsSnapshot, JobsStore, Notifications},
+    store::{HubProblem, JobsSnapshot, JobsStore, Notifications},
     stream::stream_path,
     tooltip::{self, Offline},
 };
 use objc2_app_kit::NSWorkspace;
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuItem},
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
 use crate::actions;
@@ -41,12 +42,20 @@ use crate::preferences::Preferences;
 use crate::ribbon::{FRAME_INTERVAL, Ribbon};
 use crate::settings_watch;
 
-/// The log file's name, `nerve-macos-gpui.log`.
-const LOG_COMPONENT: &str = "nerve-macos-gpui";
+/// How long the welcome coach waits for the status item's place, and how
+/// often it looks.
+const PLACED_WAIT: Duration = Duration::from_secs(2);
+const PLACED_POLL: Duration = Duration::from_millis(50);
+/// The log file's name, `nerve-macos.log`.
+const LOG_COMPONENT: &str = "nerve-macos";
 /// The label this surface attaches under.
 const SURFACE_LABEL: &str = "macos";
 const QUIT_ID: &str = "quit";
 const SETTINGS_ID: &str = "settings";
+const SHOW_ID: &str = "show";
+const ABOUT_ID: &str = "about";
+/// The hub's section of the jobs the tooltip names first.
+const ATTENTION_SECTION: &str = "attention";
 /// How long after an appearance notification NSApp reports the new look.
 const APPEARANCE_SETTLE: Duration = Duration::from_millis(200);
 /// How often a ribbon that is not moving checks whether it should.
@@ -55,12 +64,18 @@ const STILL_FRAME_INTERVAL: Duration = Duration::from_millis(400);
 enum TrayCommand {
     /// A completed click, with where the clicked status item sits.
     Toggle(Rect),
+    /// The global shortcut: open the panel, or close it.
+    Shortcut,
+    Show,
     Settings,
+    About,
     Quit,
 }
 
 struct Surface {
     tray: TrayIcon,
+    /// The menu's first line: the tooltip's headline, not clickable.
+    status_item: MenuItem,
     /// The hover text the menu bar item shows now.
     tooltip: String,
     snapshot: Arc<JobsSnapshot>,
@@ -76,16 +91,20 @@ struct Surface {
     dismissed: Option<Instant>,
     /// The status item last clicked; each display's menu bar has its own.
     clicked: Option<Rect>,
+    /// The hub reader's store, so the panel's Retry can wake it.
+    store: JobsStore,
 }
 
 impl gpui::Global for Surface {}
 
 pub(crate) fn run() {
     nerve_surface_core::log::init(LOG_COMPONENT, env!("CARGO_CRATE_NAME"));
+    log_panics();
     let (commands, receiver) = async_channel::unbounded();
     let application = gpui_platform::application().with_assets(PanelIcons);
     application.on_reopen(show_panel);
     let links = commands.clone();
+    let shortcut_commands = commands.clone();
     application.on_open_urls(move |urls| {
         if urls.iter().any(|url| opens_settings(url)) {
             // A send fails only once the receiver is gone, while the app quits.
@@ -100,17 +119,54 @@ pub(crate) fn run() {
             cx.quit();
             return;
         }
+        // Before anything else: a notification clicked while Nerve was not
+        // running is answered to the delegate during launch.
+        let reader = notifications::install(cx, &store);
         // The first frame may change nothing, so apply "hide when idle" now.
         update_ribbon(cx);
+        let presses = shortcut_commands.clone();
+        crate::shortcut::install(cx, move || {
+            // A send fails only once the receiver is gone, while the app quits.
+            let _ = presses.try_send(TrayCommand::Shortcut);
+        });
+        crate::shortcut::apply(cx, cx.global::<Preferences>().panel_shortcut_enabled);
         follow_tray(cx, receiver);
         panel::install_row_actions(cx, actions::MacRowActions);
-        let reader = notifications::install(cx, &store);
         notifications::configure(cx);
         follow_environment(cx);
         settings_watch::watch(cx, settings_changed);
         follow_hub(cx, store, reader);
-        show_panel(cx);
+        // The welcome coach is drawn in the panel; after it, the panel opens
+        // when asked.
+        if !cx.global::<Preferences>().has_completed_first_run {
+            welcome(cx);
+        }
     });
+}
+
+/// Open the panel for the welcome coach once the status item has its place
+/// in the menu bar, so the panel opens under it; after [`PLACED_WAIT`] it
+/// opens anyway. A menu-bar app is not made active by its own launch, and
+/// the panel closes when Nerve is not active: Nerve comes forward first.
+fn welcome(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let deadline = Instant::now() + PLACED_WAIT;
+        while Instant::now() < deadline {
+            let placed = cx.update(|cx| {
+                let surface = cx.global::<Surface>();
+                tray_anchor(&surface.tray, None, 1., *cx.global::<Preferences>()).is_some()
+            });
+            if placed {
+                break;
+            }
+            cx.background_executor().timer(PLACED_POLL).await;
+        }
+        cx.update(|cx| {
+            cx.activate(true);
+            show_panel(cx);
+        });
+    })
+    .detach();
 }
 
 /// `nerve://settings`: what the Tether panel's Settings button opens.
@@ -132,9 +188,11 @@ fn install_surface(
     let snapshot = store.snapshot();
     let tooltip = tray_tooltip(&snapshot, None, now);
     let icon = ribbon.frame(now, style.0, style.1).icon()?;
-    let tray = create_tray(commands, icon, &tooltip)?;
+    let status_item = MenuItem::new(headline(&tooltip), false, None);
+    let tray = create_tray(commands, icon, &tooltip, &status_item)?;
     cx.set_global(Surface {
         tray,
+        status_item,
         tooltip,
         ribbon,
         ribbon_ticking: false,
@@ -146,6 +204,7 @@ fn install_surface(
         panel: None,
         dismissed: None,
         clicked: None,
+        store: store.clone(),
     });
     Ok(())
 }
@@ -155,7 +214,12 @@ fn follow_tray(cx: &mut App, receiver: async_channel::Receiver<TrayCommand>) {
         while let Ok(command) = receiver.recv().await {
             cx.update(|cx| match command {
                 TrayCommand::Toggle(rect) => toggle_panel(cx, rect),
+                TrayCommand::Shortcut => shortcut_pressed(cx),
+                TrayCommand::Show => show_panel(cx),
                 TrayCommand::Settings => show_settings(cx),
+                TrayCommand::About => {
+                    crate::settings::show_section(cx, crate::settings::Section::About);
+                }
                 TrayCommand::Quit => cx.quit(),
             });
         }
@@ -185,15 +249,24 @@ fn follow_hub(cx: &mut App, store: JobsStore, reader: Notifications) {
                 notifications::deliver_pending(cx);
             });
         }
+        // The reader thread is gone (a panic, already in the log): what is on
+        // screen is no longer live, and must not look it.
+        tracing::error!("the hub reader stopped; showing the last status as offline");
+        let stopped = Arc::new(JobsSnapshot {
+            offline: true,
+            ..(*store.snapshot()).clone()
+        });
+        cx.update(|cx| update_snapshot(stopped, cx));
     })
     .detach();
 }
 
-/// The usual install search, then the hub bundled next to this executable.
+/// Where the hub bundled next to this executable ranks in the install search.
 ///
-/// The bundle's own copy is a debug build inside `target/`, which the next
-/// build deletes. Whichever binary runs `ensure` first becomes this machine's
-/// hub, so the bundled one is only the fallback for a machine with none.
+/// A release bundle's hub is its own release: asked first, so `ensure` can
+/// replace an older hub on the machine. A dev bundle's copy is a debug build
+/// inside `target/`, which the next build deletes, so there it is only the
+/// fallback for a machine with none.
 fn hub_locator() -> HubLocator<FileProbe> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -201,7 +274,8 @@ fn hub_locator() -> HubLocator<FileProbe> {
     let locator = HubLocator::new(FileProbe, home);
     match std::env::current_exe() {
         Ok(exe) => match exe.parent() {
-            Some(bundle) => locator.with_fallback(bundle),
+            Some(bundle) if cfg!(debug_assertions) => locator.with_fallback(bundle),
+            Some(bundle) => locator.with_first(bundle),
             None => locator,
         },
         Err(error) => {
@@ -227,18 +301,77 @@ fn toggle_panel(cx: &mut App, rect: Rect) {
     }
 }
 
+/// Send a panic to the log file before the default hook prints it: an app
+/// opened from Finder has no terminal to print to.
+fn log_panics() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map(|at| format!("{}:{}", at.file(), at.line()))
+            .unwrap_or_default();
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        tracing::error!(location, message, "Nerve panicked");
+        print(info);
+    }));
+}
+
+/// The global shortcut: close the panel if it is open, else open it and
+/// bring Nerve forward so the keyboard reaches it.
+fn shortcut_pressed(cx: &mut App) {
+    if panel_open(cx) {
+        let panel = cx.global_mut::<Surface>().panel.take();
+        if let Some(panel) = panel {
+            // Already gone is as good as closed.
+            let _ = panel.update(cx, |_, window, _| window.remove_window());
+        }
+        return;
+    }
+    cx.activate(true);
+    show_panel(cx);
+}
+
+/// Redraw the panel, if it is open, with the colours as they are now.
+fn redraw_panel(cx: &mut App) {
+    if let Some(panel) = cx.global::<Surface>().panel {
+        // Gone is as good as redrawn.
+        let _ = panel.update(cx, |_, _, cx| cx.notify());
+    }
+}
+
+/// Whether the panel is on screen. A handle to a window that already
+/// closed does not count.
+pub(crate) fn panel_open(cx: &mut App) -> bool {
+    cx.global::<Surface>()
+        .panel
+        .is_some_and(|panel| panel.update(cx, |_, _, _| ()).is_ok())
+}
+
 /// The panel closed itself because it lost focus.
 pub(crate) fn panel_dismissed(cx: &mut App) {
-    cx.global_mut::<Surface>().dismissed = Some(Instant::now());
+    let surface = cx.global_mut::<Surface>();
+    surface.dismissed = Some(Instant::now());
+    surface.panel = None;
 }
 
 fn create_tray(
     commands: async_channel::Sender<TrayCommand>,
     icon: Icon,
     tooltip: &str,
+    status_item: &MenuItem,
 ) -> Result<TrayIcon, Box<dyn Error>> {
     let menu = Menu::new();
+    menu.append(status_item)?;
+    menu.append(&PredefinedMenuItem::separator())?;
+    menu.append(&MenuItem::with_id(SHOW_ID, "Show Panel", true, None))?;
     menu.append(&MenuItem::with_id(SETTINGS_ID, "Settings…", true, None))?;
+    menu.append(&MenuItem::with_id(ABOUT_ID, "About Nerve", true, None))?;
+    menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&MenuItem::with_id(QUIT_ID, "Quit Nerve", true, None))?;
 
     // A send fails only once the receiver is gone, while the app quits.
@@ -257,7 +390,9 @@ fn create_tray(
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         let command = match event.id().as_ref() {
             QUIT_ID => TrayCommand::Quit,
+            SHOW_ID => TrayCommand::Show,
             SETTINGS_ID => TrayCommand::Settings,
+            ABOUT_ID => TrayCommand::About,
             _ => return,
         };
         let _ = commands.try_send(command);
@@ -298,18 +433,33 @@ fn update_snapshot(snapshot: Arc<JobsSnapshot>, cx: &mut App) {
     {
         cx.global_mut::<Surface>().panel = None;
     }
-    crate::settings::refresh(cx);
+    crate::settings::snapshot_changed(cx);
 }
 
-/// The menu bar item's hover text: how many jobs are active, as Swift's
-/// label says, or that the hub is gone once the panel's grace has passed.
+/// The menu bar item's hover text: how many jobs are active and the first
+/// one that needs you, or that the hub is gone once the panel's grace has
+/// passed.
 fn tray_tooltip(snapshot: &JobsSnapshot, offline_since: Option<Instant>, now: Instant) -> String {
-    let offline = if lost(snapshot, offline_since, now) {
-        Offline::HubDown
-    } else {
-        Offline::No
+    let offline = match (lost(snapshot, offline_since, now), &snapshot.problem) {
+        (false, _) => Offline::No,
+        (true, Some(HubProblem::Missing)) => Offline::NotInstalled,
+        (true, _) => Offline::HubDown,
     };
-    tooltip::render(snapshot.summary.total, None, offline)
+    tooltip::render(snapshot.summary.total, needs_you(snapshot), offline)
+}
+
+/// The first job, in the hub's order, that waits on the user.
+fn needs_you(snapshot: &JobsSnapshot) -> Option<&JobView> {
+    snapshot
+        .jobs
+        .iter()
+        .filter(|job| !panel::list::is_member(job))
+        .find(|job| job.extensions.hub.section == ATTENTION_SECTION)
+}
+
+/// A tooltip's first line, for the menu's status item.
+fn headline(tooltip: &str) -> String {
+    tooltip.lines().next().unwrap_or_default().to_owned()
 }
 
 fn update_tooltip(cx: &mut App) {
@@ -320,7 +470,10 @@ fn update_tooltip(cx: &mut App) {
         return;
     }
     match surface.tray.set_tooltip(Some(&text)) {
-        Ok(()) => surface.tooltip = text,
+        Ok(()) => {
+            surface.status_item.set_text(headline(&text));
+            surface.tooltip = text;
+        }
         Err(error) => tracing::error!(%error, "cannot update the menu bar tooltip"),
     }
 }
@@ -349,10 +502,11 @@ pub(crate) fn show_panel(cx: &mut App) {
     let surface = cx.global::<Surface>();
     let snapshot = Arc::clone(&surface.snapshot);
     let prefs = *cx.global::<Preferences>();
-    let (display_id, bounds) = match tray_anchor(&surface.tray, surface.clicked, prefs) {
+    let height = initial_height(prefs, panel::last_fit(cx));
+    let (display_id, bounds) = match tray_anchor(&surface.tray, surface.clicked, height, prefs) {
         Some((display_id, bounds)) => (Some(display_id), bounds),
         None => {
-            let panel_size = size(px(prefs.panel_width), px(initial_height(prefs)));
+            let panel_size = size(px(prefs.panel_width), px(height));
             (None, Bounds::centered(None, panel_size, cx))
         }
     };
@@ -387,6 +541,12 @@ pub(crate) fn show_settings(cx: &mut App) {
     }
 }
 
+/// Reconnect to the hub now instead of waiting out the reader's backoff;
+/// the reader runs `ensure` again on the way.
+pub(crate) fn retry_hub(cx: &App) {
+    cx.global::<Surface>().store.retry_now();
+}
+
 /// The hub's latest snapshot, as the panel and the ribbon have it.
 pub(crate) fn snapshot(cx: &App) -> Arc<JobsSnapshot> {
     Arc::clone(&cx.global::<Surface>().snapshot)
@@ -396,18 +556,24 @@ pub(crate) fn snapshot(cx: &App) -> Arc<JobsSnapshot> {
 pub(crate) fn settings_changed(cx: &mut App) {
     apply_preferences(cx, Preferences::load());
     notifications::configure(cx);
-    crate::settings::refresh(cx);
+    crate::settings::reload(cx);
 }
 
-/// Repaint the ribbon when Light/Dark or Reduce Motion changes, idle or not.
+/// Repaint the ribbon and the panel when Light/Dark, the accent colour or an
+/// accessibility display option changes, idle or not.
 fn follow_environment(cx: &mut App) {
     // One pending wake is enough: every wake repaints from the current state.
     let (wake, receiver) = async_channel::bounded(1);
     cx.set_global(observers::observe(wake));
+    panel::theme::environment_changed(cx);
     cx.spawn(async move |cx| {
         while receiver.recv().await.is_ok() {
             cx.background_executor().timer(APPEARANCE_SETTLE).await;
-            cx.update(update_ribbon);
+            cx.update(|cx| {
+                panel::theme::environment_changed(cx);
+                update_ribbon(cx);
+                redraw_panel(cx);
+            });
         }
     })
     .detach();
@@ -417,27 +583,38 @@ fn follow_environment(cx: &mut App) {
 /// took the user nowhere (Open only copied, or failed), show the panel; when
 /// the panel shows, expand and scroll to the job's row.
 pub(crate) fn open_from_notification(cx: &mut App, job_id: Option<String>) {
-    let surface = cx.global::<Surface>();
-    let snapshot = Arc::clone(&surface.snapshot);
-    let panel_open = surface.panel.is_some();
+    let panel_open = panel_open(cx);
+    let snapshot = Arc::clone(&cx.global::<Surface>().snapshot);
     let job = job_id
         .as_deref()
         .and_then(|id| snapshot.jobs.iter().find(|job| job.id == id));
-    let outcome = job.map(|job| actions::perform(job, RowAction::Open));
-    if let Some(outcome) = outcome.as_ref().filter(|outcome| !outcome.succeeded) {
-        tracing::warn!(
-            message = outcome.message,
-            "opening a clicked notification's job failed"
-        );
-    }
-    let opened = outcome.is_some_and(|outcome| outcome.opened);
-    if !opened {
+    let Some(job) = job else {
+        // The job left, or the banner named none: the panel says what is now.
         cx.activate(true);
         show_panel(cx);
-    }
-    if let Some(id) = job_id.filter(|_| !opened || panel_open) {
-        reveal_in_panel(cx, &id);
-    }
+        return;
+    };
+    let outcome = panel::perform_row_action(job, RowAction::Open, cx);
+    cx.spawn(async move |cx| {
+        let outcome = outcome.await;
+        if !outcome.succeeded {
+            tracing::warn!(
+                message = outcome.message,
+                "opening a clicked notification's job failed"
+            );
+        }
+        let opened = outcome.opened;
+        cx.update(|cx| {
+            if !opened {
+                cx.activate(true);
+                show_panel(cx);
+            }
+            if let Some(id) = job_id.filter(|_| !opened || panel_open) {
+                reveal_in_panel(cx, &id);
+            }
+        });
+    })
+    .detach();
 }
 
 fn reveal_in_panel(cx: &mut App, job_id: &str) {
@@ -469,6 +646,7 @@ fn apply_preferences(cx: &mut App, prefs: Preferences) {
         return;
     }
     cx.set_global(prefs);
+    crate::shortcut::apply(cx, prefs.panel_shortcut_enabled);
     let now = Instant::now();
     let (_, motion) = ribbon_style(cx);
     let surface = cx.global_mut::<Surface>();
@@ -479,8 +657,8 @@ fn apply_preferences(cx: &mut App, prefs: Preferences) {
 
 /// `(dark, motion)`: how the ribbon is painted right now.
 ///
-/// An offline hub does not still the ribbon: Swift's label keeps its motion
-/// over the last received status (`MenuBarRibbonLabel.ambientActive`).
+/// An offline hub does not still the ribbon: it keeps its motion over the
+/// last received status.
 fn ribbon_style(cx: &App) -> (bool, bool) {
     let prefs = cx.global::<Preferences>();
     let motion = prefs.animations_enabled
@@ -565,6 +743,36 @@ mod tests {
         assert!(opens_settings("NERVE://Settings"));
         assert!(!opens_settings("nerve://job/42"));
         assert!(!opens_settings("https://settings"));
+    }
+
+    #[test]
+    fn the_tooltip_names_the_first_job_that_needs_you() {
+        let snapshot = JobsSnapshot {
+            jobs: nerve_surface_core::testkit::jobs(serde_json::json!([
+                {"id": "busy", "name": "build", "current": {"type": "tool"}},
+                {"id": "ask", "name": "review", "attention": {"level": "required", "reason": "input"}}
+            ])),
+            ..JobsSnapshot::default()
+        };
+        assert_eq!(needs_you(&snapshot).map(|job| job.id.as_str()), Some("ask"));
+        assert_eq!(
+            headline("Nerve — 2 active jobs\n▸ review"),
+            "Nerve — 2 active jobs"
+        );
+    }
+
+    #[test]
+    fn a_missing_hub_says_it_is_not_installed() {
+        let now = Instant::now();
+        let snapshot = JobsSnapshot {
+            offline: true,
+            problem: Some(HubProblem::Missing),
+            ..JobsSnapshot::default()
+        };
+        assert_eq!(
+            tray_tooltip(&snapshot, Some(now), now + GRACE),
+            "Nerve — nerve-hub not installed"
+        );
     }
 
     #[test]

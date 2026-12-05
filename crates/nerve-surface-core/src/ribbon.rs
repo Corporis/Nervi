@@ -3,8 +3,7 @@
 //! Not proportions. A single problem among forty running jobs is the thing the
 //! ribbon exists to show, and at a true `1/41` it would be two pixels wide. So
 //! the loud statuses reserve a floor first, and what is left is shared out
-//! among the quiet ones. Ported from `SubjectStore.weightedStatusRuns`, which
-//! the macOS menu bar has always drawn with.
+//! among the quiet ones.
 
 use crate::status::StatusClass;
 
@@ -90,7 +89,7 @@ pub fn weighted_runs(runs: &[(StatusClass, usize)]) -> Vec<Run> {
 ///
 /// Piecewise so that 1 → 2 → 5 jobs feel obviously different, while a hundred
 /// still fits: past a dozen the curve flattens rather than running off the
-/// edge. Ported from `SubjectStore.ribbonLengthFactor`.
+/// edge.
 ///
 /// This is what carries *how much* is happening. Without it a ribbon — or a
 /// tray icon — showing one running job is indistinguishable from one showing

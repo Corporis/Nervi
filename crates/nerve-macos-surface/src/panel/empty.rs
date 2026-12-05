@@ -1,27 +1,23 @@
-//! The panel with no rows: Swift's empty state and its agent setup guide.
+//! The panel with no rows: the empty state and its agent setup guide.
 //!
-//! Swift opens the guide in a popover; a popup panel has no room for a
-//! second floating window, so it opens inline under the button instead.
+//! A popup panel has no room for a second floating window, so the guide
+//! opens inline under the button.
 
 use gpui::{
     ClipboardItem, Context, Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, svg,
 };
+use nerve_surface_core::store::HubProblem;
 
-use super::{
-    Panel,
-    connection::{Connection, SeenJobs},
-    header::REFRESH_PATH,
-    theme::Theme,
-    tooltip::tip,
-};
+use super::{Panel, connection::Connection, theme::Theme, tooltip::tip};
+use crate::preferences::Preferences;
 
 /// Where the handbook's setup steps live (the plugin's `homepage`).
-const SETUP_GUIDE_URL: &str = "https://github.com/Roy-Kid/nerve#documentation-website";
+pub(crate) const SETUP_GUIDE_URL: &str = "https://github.com/Roy-Kid/nerve#documentation-website";
 const STATE_ICON_SIZE: f32 = 28.;
 const GUIDE_WIDTH: f32 = 380.;
 const MONOSPACE: &str = "Menlo";
 
-/// The agents the guide has install commands for, as `AgentSetupGuide`.
+/// The agents the guide has install commands for.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Agent {
     #[default]
@@ -66,25 +62,60 @@ pub(super) struct SetupGuide {
     copied: bool,
 }
 
-/// Title and detail, as `StatusPanelView.emptyState` words them.
-fn empty_copy(connection: Connection, seen_jobs: bool) -> (&'static str, &'static str) {
-    match (connection, seen_jobs) {
-        (Connection::Live, true) => (
+/// What the empty panel says: a title, a detail, and the hub's own words
+/// when it explained why it could not start.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct EmptyCopy<'a> {
+    pub(super) title: &'static str,
+    pub(super) detail: &'static str,
+    pub(super) alert: Option<&'a str>,
+}
+
+const RETRYING: &str = "Retrying automatically. Your agents can keep working.";
+
+/// The empty panel's words. `ever_connected` is whether any hub answered in
+/// this run; `problem` is why none can, when the reader knows.
+pub(super) fn empty_copy(
+    connection: Connection,
+    seen_jobs: bool,
+    ever_connected: bool,
+    problem: Option<&HubProblem>,
+) -> EmptyCopy<'_> {
+    let copy = |title, detail| EmptyCopy {
+        title,
+        detail,
+        alert: None,
+    };
+    match (connection, problem) {
+        (Connection::Live, _) if seen_jobs => copy(
             "No active conversations",
             "New conversations will appear here automatically.",
         ),
-        (Connection::Live, false) => (
+        (Connection::Live, _) => copy(
             "Connect your first agent",
             "Connect your agent, then start a conversation to see its status here.",
         ),
-        (Connection::Connecting, _) => (
+        (Connection::Connecting, _) => copy(
             "Connecting to Nerve…",
-            "Reconnecting automatically. Your agents can keep working.",
+            "Starting the Nerve hub. Your agents can keep working.",
         ),
-        (Connection::Lost, _) => (
+        (Connection::Lost, Some(HubProblem::Missing)) => copy(
+            "Nerve hub not found",
+            "Nerve could not find nerve-hub on this Mac. Reinstall Nerve, or install nerve-hub, then choose Retry.",
+        ),
+        (Connection::Lost, Some(HubProblem::Failed(reason))) => EmptyCopy {
+            alert: (!reason.is_empty()).then_some(reason.as_str()),
+            ..copy("Nerve hub could not start", RETRYING)
+        },
+        (Connection::Lost, Some(HubProblem::Incompatible)) => copy(
+            "Nerve hub needs an update",
+            "The running hub is from another version of Nerve. Quit it, or restart this Mac, so this version can start its own.",
+        ),
+        (Connection::Lost, None) if ever_connected => copy(
             "Connection interrupted",
             "Reconnecting automatically. Your agents can keep working.",
         ),
+        (Connection::Lost, None) => copy("Can't reach the Nerve hub", RETRYING),
     }
 }
 
@@ -119,11 +150,19 @@ impl Panel {
         theme: Theme,
         cx: &Context<Self>,
     ) -> Div {
-        let seen = cx.try_global::<SeenJobs>().is_some_and(|seen| seen.0);
-        let (title, detail) = empty_copy(connection, seen);
-        let error = (connection != Connection::Live)
-            .then(|| self.snapshot.error.clone())
-            .flatten();
+        let seen = cx.global::<Preferences>().has_seen_jobs;
+        let snapshot = &self.snapshot;
+        let EmptyCopy {
+            title,
+            detail,
+            alert,
+        } = empty_copy(
+            connection,
+            seen,
+            !snapshot.hub_instance_id.is_empty(),
+            snapshot.problem.as_ref(),
+        );
+        let error = alert.map(str::to_owned);
         div()
             .p(px(24.))
             .flex()
@@ -175,8 +214,8 @@ impl Panel {
                 }))
         } else {
             text_button("retry", "Retry now", theme)
-                .tooltip(tip("Ask the hub to republish now"))
-                .on_click(cx.listener(|panel, _, _, cx| panel.request(REFRESH_PATH, cx)))
+                .tooltip(tip("Reconnect to the hub now, starting it if needed"))
+                .on_click(cx.listener(|panel, _, _, cx| panel.retry(cx)))
         }
     }
 
@@ -232,9 +271,12 @@ impl Panel {
                     .py_1()
                     .rounded_md()
                     .cursor_pointer()
-                    .when(self.setup.agent == agent, |item| item.bg(theme.hover))
                     .hover(move |item| item.bg(theme.hover))
-                    .focus_visible(move |item| item.border_1().border_color(theme.accent))
+                    .when(self.setup.agent == agent, |item| {
+                        item.bg(theme.selected)
+                            .hover(move |item| item.bg(theme.selected))
+                    })
+                    .focus_visible(move |item| item.bg(theme.focus))
                     .child(agent.title())
                     .on_click(cx.listener(move |panel, _, _, cx| {
                         panel.setup.agent = agent;
@@ -251,21 +293,61 @@ mod tests {
 
     #[test]
     fn the_empty_state_words_follow_connection_and_history() {
+        let title = |connection, seen, ever| empty_copy(connection, seen, ever, None).title;
         assert_eq!(
-            empty_copy(Connection::Live, false).0,
+            title(Connection::Live, false, true),
             "Connect your first agent"
         );
         assert_eq!(
-            empty_copy(Connection::Live, true).0,
+            title(Connection::Live, true, true),
             "No active conversations"
         );
         assert_eq!(
-            empty_copy(Connection::Connecting, true).0,
+            title(Connection::Connecting, true, false),
             "Connecting to Nerve…"
         );
         assert_eq!(
-            empty_copy(Connection::Lost, false).0,
+            title(Connection::Lost, false, true),
             "Connection interrupted"
+        );
+        assert_eq!(
+            title(Connection::Lost, false, false),
+            "Can't reach the Nerve hub",
+            "a hub that never answered was not interrupted"
+        );
+    }
+
+    #[test]
+    fn a_known_problem_names_its_cause_and_only_the_hub_s_own_words_are_an_alert() {
+        let missing = empty_copy(Connection::Lost, true, false, Some(&HubProblem::Missing));
+        assert_eq!(missing.title, "Nerve hub not found");
+        assert_eq!(missing.alert, None);
+
+        let failed = HubProblem::Failed("port 17890 is occupied by another service".into());
+        let failed = empty_copy(Connection::Lost, true, false, Some(&failed));
+        assert_eq!(failed.title, "Nerve hub could not start");
+        assert_eq!(
+            failed.alert,
+            Some("port 17890 is occupied by another service")
+        );
+
+        let old = empty_copy(
+            Connection::Lost,
+            true,
+            true,
+            Some(&HubProblem::Incompatible),
+        );
+        assert_eq!(old.title, "Nerve hub needs an update");
+
+        let starting = empty_copy(
+            Connection::Connecting,
+            true,
+            false,
+            Some(&HubProblem::Missing),
+        );
+        assert_eq!(
+            starting.title, "Connecting to Nerve…",
+            "a problem waits out the grace like any drop"
         );
     }
 

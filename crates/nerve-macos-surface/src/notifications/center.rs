@@ -159,7 +159,7 @@ define_class!(
     // SAFETY: NSObject has no subclassing requirements, and Delegate does not
     // implement Drop.
     #[unsafe(super(NSObject))]
-    #[name = "NerveGPUINotificationDelegate"]
+    #[name = "NerveNotificationDelegate"]
     #[ivars = DelegateIvars]
     pub(crate) struct Delegate;
 

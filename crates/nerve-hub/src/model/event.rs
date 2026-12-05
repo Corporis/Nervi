@@ -1,8 +1,6 @@
 //! An observation of a job change, or a full snapshot correction.
 //!
-//! Ported from the former Swift app's `Event.swift`, including the legacy wire
-//! names (`subjectId` / `sourceId` / `type` / `subject`) that old producers
-//! still send.
+//! The wire names are the protocol's: `jobId`, `producerId`, `jobKind`, `job`.
 
 use serde::{Deserialize, Deserializer};
 
@@ -56,7 +54,7 @@ impl EventKind {
     /// Exact match only — event kinds are protocol constants, not prose.
     fn from_wire(raw: &str) -> Self {
         match raw {
-            "job.created" | "subject.created" => Self::JobCreated,
+            "job.created" => Self::JobCreated,
             "lifecycle.changed" => Self::LifecycleChanged,
             "current.changed" => Self::CurrentChanged,
             "attention.changed" => Self::AttentionChanged,
@@ -64,9 +62,9 @@ impl EventKind {
             "progress.updated" => Self::ProgressUpdated,
             "outcome.reported" => Self::OutcomeReported,
             "heartbeat" => Self::Heartbeat,
-            "job.ended" | "subject.ended" => Self::JobEnded,
+            "job.ended" => Self::JobEnded,
             "action.completed" => Self::ActionCompleted,
-            "producer.disconnected" | "source.disconnected" => Self::ProducerDisconnected,
+            "producer.disconnected" => Self::ProducerDisconnected,
             "snapshot" => Self::Snapshot,
             _ => Self::Unknown,
         }
@@ -81,16 +79,14 @@ impl<'de> Deserialize<'de> for EventKind {
 }
 
 /// One reported change. Every facet is optional: an event patches only what it
-/// carries (`SubjectStore.swift:782`).
+/// carries.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub id: String,
-    #[serde(alias = "subjectId")]
     pub job_id: String,
     pub kind: EventKind,
     pub timestamp: WireTime,
-    #[serde(alias = "sourceId")]
     pub producer_id: String,
 
     #[serde(default)]
@@ -103,7 +99,7 @@ pub struct Event {
 
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default, alias = "type")]
+    #[serde(default)]
     pub job_kind: Option<String>,
     #[serde(default)]
     pub lifecycle: Option<Lifecycle>,
@@ -129,14 +125,14 @@ pub struct Event {
     pub extensions: Option<Extensions>,
 
     /// Full job body for snapshot / create events.
-    #[serde(default, alias = "subject")]
+    #[serde(default)]
     pub job: Option<Job>,
 }
 
 impl Event {
-    /// The timeline line this event leaves behind (`SubjectStore.swift:813`).
+    /// The timeline line this event leaves behind.
     pub fn timeline_title(&self) -> String {
-        // A facet event that forgot to carry its facet prints `?`, as in Swift.
+        // A facet event that forgot to carry its facet prints `?`.
         match self.kind {
             EventKind::AttentionChanged => format!(
                 "Attention → {}",

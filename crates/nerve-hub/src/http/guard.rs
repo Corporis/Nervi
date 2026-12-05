@@ -2,9 +2,8 @@
 //! send, and the header every answer carries.
 //!
 //! These run as layers rather than inside handlers so that a route added later
-//! cannot forget one, and so that they apply to the fallbacks too — Swift
-//! checks the peer in `respond`, before it has
-//! looked at the request line at all.
+//! cannot forget one, and so that they apply to the fallbacks too: the peer is
+//! checked before the request line is looked at at all.
 
 use std::net::SocketAddr;
 
@@ -21,22 +20,71 @@ use serde_json::json;
 /// A body of exactly this size is accepted; one byte more is refused.
 pub(super) const MAX_BODY_BYTES: usize = 1024 * 1024;
 
-/// `Access-Control-Allow-Origin: *` on every response, whatever its status.
+/// Refuse a web page. The hub's clients are hooks, surfaces and other hubs,
+/// none of them a browser; a page the user merely visits must not read jobs
+/// and prompts, or write to the hub.
 ///
-/// The hub is loopback-only, so this opens nothing a browser could not already
-/// reach; it exists so a local page can read the job list without a proxy.
-pub(super) async fn allow_any_origin(request: Request, next: Next) -> Response {
-    let mut response = next.run(request).await;
-    response.headers_mut().insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
+/// Two checks, and no CORS header on any answer, so a browser keeps every
+/// response from a page:
+///
+/// - `Host` must name loopback (`127.0.0.1`, `localhost`, `[::1]`, any port:
+///   a remote hub is reached through a forward on a random one). A name that
+///   only resolves to loopback is DNS rebinding.
+/// - an `Origin`, which a browser attaches to a cross-site fetch and to every
+///   form POST, must itself be a loopback page.
+///
+/// A request with neither header, as every client here sends, passes.
+pub(super) async fn same_machine_only(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let text = |name| {
+        headers
+            .get(name)
+            .map(|value: &HeaderValue| value.to_str().unwrap_or(""))
+    };
+    let host = text(header::HOST);
+    let origin = text(header::ORIGIN);
+    let host_ok = host.is_none_or(is_loopback_authority);
+    let origin_ok = origin.is_none_or(is_loopback_origin);
+    if host_ok && origin_ok {
+        return next.run(request).await;
+    }
+    tracing::warn!(
+        host = host.unwrap_or(""),
+        origin = origin.unwrap_or(""),
+        path = request.uri().path(),
+        "refused a request from a web page"
     );
-    response
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({ "error": "not from this machine" })),
+    )
+        .into_response()
+}
+
+/// `127.0.0.1:17890`, `localhost`, `[::1]:5`: a loopback name, any port.
+fn is_loopback_authority(authority: &str) -> bool {
+    let name = match authority.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map_or("", |(name, _)| name),
+        None => authority.split(':').next().unwrap_or(""),
+    };
+    let name = name.to_ascii_lowercase();
+    name == "localhost"
+        || name
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// `http://localhost:3000`: a page served from this machine itself.
+fn is_loopback_origin(origin: &str) -> bool {
+    origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+        .is_some_and(|authority| !authority.contains('/') && is_loopback_authority(authority))
 }
 
 /// Refuse anyone who is not on this machine.
 ///
-/// `IpAddr::is_loopback` is exactly Swift's rule: the whole `127.0.0.0/8` block
+/// `IpAddr::is_loopback`: the whole `127.0.0.0/8` block
 /// for IPv4 and `::1` alone for IPv6.
 ///
 /// A request with no peer is refused rather than waved through: the hub cannot

@@ -3,7 +3,9 @@
 //! Replaces `surfaces/tmux/nerve.conf` and the bash that used to grep `list-keys`
 //! and `show-hooks`. Every tmux call is an arg array; the command always exits 0.
 
-use crate::tmux::{self, SIDEBAR_BOTTOM_HEIGHT, SIDEBAR_POSITION, SIDEBAR_WIDTH};
+use crate::tmux::{
+    self, PANE_ROLE, SIDEBAR_BOTTOM_HEIGHT, SIDEBAR_POSITION, SIDEBAR_ROLE, SIDEBAR_WIDTH,
+};
 
 const AUTO_CREATE: &str = "@nerve_sidebar_auto_create";
 const TOGGLE_KEY: &str = "@nerve_sidebar_key";
@@ -32,16 +34,44 @@ pub(crate) fn cmd_install(_args: &[String]) -> i32 {
     let key = option(TOGGLE_KEY).unwrap_or_else(|| "e".to_string());
     let close_key = option(CLOSE_KEY).unwrap_or_else(|| "q".to_string());
     bind_run(&key, &toggle_payload(&bin));
-    bind_run(&close_key, &close_payload(&bin));
+    let close = close_binding(&close_key, &bin);
+    let _ = tmux::run_tmux(&close.iter().map(String::as_str).collect::<Vec<_>>());
 
-    drop_legacy_bindings();
-    drop_legacy_hooks();
-
-    if option(AUTO_CREATE).as_deref() != Some("off") {
-        let _ = tmux::run_tmux(&["set-hook", "-g", "after-new-window", AFTER_NEW_WINDOW]);
+    let new_window = hook_slot("after-new-window");
+    if option(AUTO_CREATE).as_deref() == Some("off") {
+        let _ = tmux::run_tmux(&["set-hook", "-gu", &new_window]);
+    } else {
+        let _ = tmux::run_tmux(&["set-hook", "-g", &new_window, AFTER_NEW_WINDOW]);
     }
-    let _ = tmux::run_tmux(&["set-hook", "-g", "pane-exited", PANE_EXITED]);
+    let _ = tmux::run_tmux(&["set-hook", "-g", &hook_slot("pane-exited"), PANE_EXITED]);
     0
+}
+
+/// Nerve's own place in a hook's array. A plain `set-hook -g name` would
+/// replace the user's hook at index 0; a fixed index of its own leaves
+/// theirs alone, and setting it again on a re-source replaces only Nerve's.
+const HOOK_INDEX: u32 = 87;
+
+fn hook_slot(hook: &str) -> String {
+    format!("{hook}[{HOOK_INDEX}]")
+}
+
+/// The close key closes a focused sidebar; anywhere else it is tmux's own
+/// `display-panes`, the default for `prefix + q`, so binding it takes
+/// nothing away.
+fn close_binding(key: &str, bin: &str) -> Vec<String> {
+    let focused = format!("#{{==:#{{{PANE_ROLE}}},{SIDEBAR_ROLE}}}");
+    [
+        "bind",
+        key,
+        "if-shell",
+        "-F",
+        &focused,
+        &format!("run-shell '{}'", close_payload(bin)),
+        "display-panes",
+    ]
+    .map(str::to_owned)
+    .to_vec()
 }
 
 /// Expand at hook time, not at install time: the helper may move.
@@ -82,45 +112,23 @@ fn close_payload(bin: &str) -> String {
     format!(r##""{bin}" close "#{{window_id}}""##)
 }
 
-fn drop_legacy_bindings() {
-    let Some(listing) = tmux::run_tmux(&["list-keys", "-T", "prefix"]) else {
-        return;
-    };
-    for line in listing.lines() {
-        if !is_legacy_prefix_binding(line) {
-            continue;
-        }
-        if let Some(key) = prefix_key(line) {
-            let _ = tmux::run_tmux(&["unbind-key", "-T", "prefix", key]);
-        }
-    }
-}
-
-fn drop_legacy_hooks() {
-    for hook in ["after-new-window", "pane-exited"] {
-        let Some(body) = tmux::run_tmux(&["show-hooks", "-g", hook]) else {
-            continue;
-        };
-        if body.contains("agent_sidebar") {
-            let _ = tmux::run_tmux(&["set-hook", "-gu", hook]);
-        }
-    }
-}
-
-/// Bindings older Nerve / tmux-agent-sidebar installs left on prefix+j / E.
-fn is_legacy_prefix_binding(line: &str) -> bool {
-    line.contains("nerve-tmux-surface") && (line.contains("popup") || line.contains("toggle-all"))
-}
-
-/// `bind-key -T prefix e run-shell "..."` → `e`.
-fn prefix_key(line: &str) -> Option<&str> {
-    let rest = line.split_once("-T prefix")?.1.trim();
-    rest.split_whitespace().next()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hooks_take_a_slot_of_their_own() {
+        assert_eq!(hook_slot("pane-exited"), "pane-exited[87]");
+    }
+
+    #[test]
+    fn the_close_key_keeps_display_panes_outside_the_sidebar() {
+        let binding = close_binding("q", "/bin/nerve-tmux-surface");
+        assert_eq!(binding[..4], ["bind", "q", "if-shell", "-F"]);
+        assert_eq!(binding[4], "#{==:#{@nerve_pane_role},nerve-sidebar}");
+        assert!(binding[5].starts_with("run-shell '\"/bin/nerve-tmux-surface\" close"));
+        assert_eq!(binding[6], "display-panes");
+    }
 
     #[test]
     fn toggle_payload_expands_window_and_path_at_keypress() {
@@ -130,21 +138,5 @@ mod tests {
         assert!(payload.contains("#{window_id}"));
         assert!(payload.contains("#{pane_current_path}"));
         assert!(!payload.contains("##{"));
-    }
-
-    #[test]
-    fn legacy_popup_and_toggle_all_are_the_ones_unbound() {
-        assert!(is_legacy_prefix_binding(
-            r#"bind-key -T prefix j run-shell "nerve-tmux-surface popup""#
-        ));
-        assert!(is_legacy_prefix_binding(
-            r#"bind-key -T prefix E run-shell "nerve-tmux-surface toggle-all""#
-        ));
-        assert!(!is_legacy_prefix_binding(
-            r#"bind-key -T prefix e run-shell "nerve-tmux-surface toggle""#
-        ));
-        assert!(!is_legacy_prefix_binding(
-            r#"bind-key -T prefix q run-shell "nerve-tmux-surface close""#
-        ));
     }
 }

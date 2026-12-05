@@ -24,11 +24,12 @@ pub struct HubRuntime {
     background: Vec<JoinHandle<()>>,
     machines: crate::federation::Machines,
     slots: Arc<Mutex<crate::hook::SlotMap>>,
+    /// Set by `POST /v1/shutdown`.
+    stop: tokio::sync::watch::Sender<bool>,
 }
 
 impl HubRuntime {
-    /// How often stale requests expire and dead local producers are reaped
-    /// (`SubjectStore.swift:1021`).
+    /// How often stale requests expire and dead local producers are reaped.
     const MAINTENANCE_PERIOD: Duration = Duration::from_secs(5);
 
     /// Assemble a hub around `store` and start its background work.
@@ -59,6 +60,7 @@ impl HubRuntime {
 
         let machines = crate::federation::Machines::new(store.clone(), changes.clone());
         Self {
+            stop: tokio::sync::watch::Sender::new(false),
             slots: Arc::new(Mutex::new(crate::hook::SlotMap::new())),
             machines,
             store,
@@ -86,7 +88,8 @@ impl HubRuntime {
                 self.roster.clone(),
                 self.machines.clone(),
             )
-            .with_slots(self.slots.clone()),
+            .with_slots(self.slots.clone())
+            .with_stop(self.stop.clone()),
         )
         .merge(http::stream_router(StreamState::new(
             Arc::clone(&self.frames),
@@ -107,14 +110,44 @@ impl HubRuntime {
     ///
     /// Observation only: asking has no effect on the count or the timer, and
     /// asking after the fact is answered immediately.
-    #[expect(
-        clippy::manual_async_fn,
-        reason = "the shutdown future must not borrow the runtime; callers require a static future"
-    )]
     pub fn shutdown(&self) -> impl Future<Output = ()> + Send + 'static {
-        async {
-            let _ = tokio::signal::ctrl_c().await;
+        let mut asked = self.stop.subscribe();
+        async move {
+            tokio::select! {
+                () = signalled() => {}
+                // A closed channel means the runtime is gone: nothing to wait for.
+                _ = asked.wait_for(|stop| *stop) => {}
+            }
         }
+    }
+
+    /// Close every remote machine's tunnel before the process goes.
+    pub fn stop_connections(&self) {
+        self.machines.stop_all();
+    }
+}
+
+/// Ctrl-C, or SIGTERM where there is one.
+async fn signalled() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cannot listen for SIGTERM; Ctrl-C only");
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
 
@@ -148,7 +181,7 @@ impl Maintenance {
                 .store
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .expire_and_reap();
+                .reap();
             if changed {
                 tracing::debug!("maintenance published");
                 self.changes.raise();

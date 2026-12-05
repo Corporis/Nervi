@@ -204,7 +204,7 @@ pub(crate) fn local_actions(location: &LocationInfo) -> Vec<JobAction> {
         destructive: false,
         confirmation_required: false,
     });
-    // macOS ActionService already reveals `location.logPath` on this action id.
+    // Surfaces reveal `location.logPath` for this kind (`RowAction::Log`).
     if location.log_path.as_deref().is_some_and(|p| !p.is_empty()) {
         actions.push(JobAction {
             id: "open_logs".into(),

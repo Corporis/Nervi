@@ -141,13 +141,16 @@ fn control_kinds_are_never_a_row_action() {
         "custom.open",
         "custom.cancel",
         "",
+        "Focus",
+        "open_url",
+        "copy",
+        "openlogs",
     ] {
         assert_eq!(RowAction::from_kind(kind), None, "{kind:?}");
     }
     for (kind, action) in [
         ("open", RowAction::Open),
-        ("Focus", RowAction::Open),
-        ("open_url", RowAction::Open),
+        ("focus", RowAction::Open),
         ("copy_summary", RowAction::Copy),
         ("open_logs", RowAction::Log),
     ] {

@@ -7,13 +7,10 @@ use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
-
-/// Files that once lived under `~/.config/nerve`.
-const MOVED_FILES: [&str; 2] = ["machine-id", "machines.json"];
 
 /// `~/.nerve`: this machine's identity and the machines it reaches.
 fn config_dir() -> PathBuf {
@@ -21,25 +18,7 @@ fn config_dir() -> PathBuf {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    let directory = home.join(".nerve");
-    adopt_legacy(&home.join(".config/nerve"), &directory);
-    directory
-}
-
-/// Carry the old files over once. The id above all: a new one would make
-/// every hub that knew this machine see a stranger.
-fn adopt_legacy(legacy: &std::path::Path, directory: &std::path::Path) {
-    for name in MOVED_FILES {
-        let (from, to) = (legacy.join(name), directory.join(name));
-        if to.exists() || !from.is_file() {
-            continue;
-        }
-        if std::fs::create_dir_all(directory).is_ok()
-            && let Err(error) = std::fs::rename(&from, &to)
-        {
-            tracing::warn!(%error, file = name, "could not move from ~/.config/nerve");
-        }
-    }
+    home.join(".nerve")
 }
 pub fn machine_id() -> String {
     use std::io::Write;
@@ -109,7 +88,12 @@ impl Machines {
             )),
             active: Arc::default(),
         };
-        for config in this.configs.lock().unwrap().values() {
+        for config in this
+            .configs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+        {
             this.set_state(config, "disconnected", None);
         }
         this
@@ -136,23 +120,6 @@ impl Machines {
             .map(PathBuf::from)
             .ok_or("home directory missing")?;
         let path = home.join(".ssh/config");
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            // Only remove a complete Nerve-owned block, never unrelated SSH directives.
-            if let (Some(begin), Some(end)) = (
-                text.find("# BEGIN NERVE MANAGED"),
-                text.find("# END NERVE MANAGED"),
-            ) && end > begin
-            {
-                let end = end + "# END NERVE MANAGED".len();
-                let updated = format!("{}{}", &text[..begin], &text[end..]);
-                let temporary = path.with_extension("nerve.tmp");
-                std::fs::write(&temporary, updated).map_err(|e| e.to_string())?;
-                if let Ok(metadata) = std::fs::metadata(&path) {
-                    let _ = std::fs::set_permissions(&temporary, metadata.permissions());
-                }
-                std::fs::rename(temporary, &path).map_err(|e| e.to_string())?;
-            }
-        }
         let mut hosts = Vec::new();
         read_hosts(&path, &home, 0, &mut hosts);
         hosts.sort();
@@ -206,7 +173,13 @@ impl Machines {
         {
             return Err("machine requires an id and a single SSH Host alias".into());
         }
-        if self.configs.lock().unwrap().get(&config.id) == Some(&config) {
+        if self
+            .configs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&config.id)
+            == Some(&config)
+        {
             return Ok(());
         }
         self.disconnect(&config.id);
@@ -220,9 +193,13 @@ impl Machines {
             .collect();
         for id in removed {
             self.disconnect(&id);
-            self.store.lock().unwrap().machines.remove(&id);
+            self.store
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .machines
+                .remove(&id);
         }
-        let mut configs = self.configs.lock().unwrap();
+        let mut configs = self.configs.lock().unwrap_or_else(PoisonError::into_inner);
         configs.retain(|id, c| c.host != config.host || id == &config.id);
         configs.insert(config.id.clone(), config.clone());
         std::fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
@@ -239,11 +216,31 @@ impl Machines {
         }
         Ok(())
     }
-    pub fn disconnect(&self, id: &str) {
-        if let Some(stop) = self.active.lock().unwrap().remove(id) {
+    /// Stop every connection: each tunnel's watcher kills its `ssh` within
+    /// a poll. Called as the hub exits, so no `ssh -N` outlives it.
+    pub fn stop_all(&self) {
+        let active =
+            std::mem::take(&mut *self.active.lock().unwrap_or_else(PoisonError::into_inner));
+        for stop in active.values() {
             stop.store(true, Ordering::Release);
         }
-        if let Some(config) = self.configs.lock().unwrap().get(id).cloned() {
+    }
+    pub fn disconnect(&self, id: &str) {
+        if let Some(stop) = self
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id)
+        {
+            stop.store(true, Ordering::Release);
+        }
+        if let Some(config) = self
+            .configs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+        {
             self.set_state(&config, "disconnected", None);
         }
     }
@@ -257,7 +254,10 @@ impl Machines {
             .ok_or("unknown machine")?;
         self.disconnect(id);
         let stop = Arc::new(AtomicBool::new(false));
-        self.active.lock().unwrap().insert(id.into(), stop.clone());
+        self.active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.into(), stop.clone());
         let this = self.clone();
         std::thread::spawn(move || {
             let mut delay = 1;
@@ -292,7 +292,7 @@ impl Machines {
         error: Option<String>,
         stop: &Arc<AtomicBool>,
     ) {
-        let active = self.active.lock().unwrap();
+        let active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
         if !stop.load(Ordering::Acquire)
             && active
                 .get(&config.id)
@@ -302,7 +302,7 @@ impl Machines {
         }
     }
     fn set_state(&self, config: &MachineConfig, state: &str, error: Option<String>) {
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         store.revision += 1;
         let previous = store
             .machines
@@ -426,7 +426,11 @@ impl Machines {
         std::thread::spawn(move || {
             while !finished_watch.load(Ordering::Acquire) {
                 if cancel.load(Ordering::Acquire)
-                    || last_read_watch.lock().unwrap().elapsed() > Duration::from_secs(40)
+                    || last_read_watch
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .elapsed()
+                        > Duration::from_secs(40)
                 {
                     #[cfg(unix)]
                     {
@@ -454,7 +458,7 @@ impl Machines {
         let _finish = Finish(finished);
         *attached = true;
         for line in BufReader::new(response).lines() {
-            *last_read.lock().unwrap() = Instant::now();
+            *last_read.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
             if stop.load(Ordering::Acquire) {
                 return Ok(());
             }
@@ -463,7 +467,7 @@ impl Machines {
                 continue;
             };
             let frame: Value = serde_json::from_str(data.trim()).map_err(|e| e.to_string())?;
-            let mut store = self.store.lock().unwrap();
+            let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
             if stop.load(Ordering::Acquire) {
                 return Ok(());
             }
@@ -647,7 +651,7 @@ mod tests {
         apply_remote(&mut store, &config(), &frame("machine-a")).unwrap();
         apply_remote(&mut store, &config(), &frame("machine-b")).unwrap();
         assert_eq!(store.jobs_json().as_array().unwrap().len(), 2);
-        assert!(!store.expire_and_reap());
+        assert!(!store.reap());
         store.clear();
         assert_eq!(store.jobs_json().as_array().unwrap().len(), 2);
     }
@@ -692,26 +696,5 @@ mod tests {
         // A job that named no terminal is not given one.
         apply_remote(&mut bare, &reached, &frame("remote-a")).unwrap();
         assert!(bare.jobs_json()[0]["extensions"]["terminal"].is_null());
-    }
-    #[test]
-    fn legacy_files_move_once_and_never_overwrite() {
-        let root = std::env::temp_dir().join(format!("nerve-adopt-{}", std::process::id()));
-        let (legacy, directory) = (root.join(".config/nerve"), root.join(".nerve"));
-        std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("machine-id"), "m-old\n").unwrap();
-        std::fs::write(legacy.join("machines.json"), "[]").unwrap();
-        std::fs::create_dir_all(&directory).unwrap();
-        std::fs::write(directory.join("machines.json"), "[1]").unwrap();
-        adopt_legacy(&legacy, &directory);
-        assert_eq!(
-            std::fs::read_to_string(directory.join("machine-id")).unwrap(),
-            "m-old\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(directory.join("machines.json")).unwrap(),
-            "[1]"
-        );
-        assert!(!legacy.join("machine-id").exists());
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

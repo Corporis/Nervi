@@ -1,13 +1,12 @@
 //! The single write point for every job the hub knows about.
 //!
-//! Ported from the former Swift app's `SubjectStore.swift`, minus everything that is
-//! a surface concern: no ribbon geometry, no status derivation, and no
-//! `ensureLocalActions` — producer actions are echoed verbatim, Open/Copy are
-//! derived where they are used.
+//! Nothing here is a surface concern: no ribbon geometry, no status derivation,
+//! and no synthesized local actions — producer actions are echoed verbatim,
+//! Open/Copy are derived where they are used.
 //!
-//! Deliberate additions over the Swift original: a `departed` buffer (SessionEnd
-//! evicts immediately, so a plain frame diff would lose the terminal state) and
-//! the per-job `timeline` published inside each job.
+//! Besides the jobs it keeps a `departed` buffer (SessionEnd evicts
+//! immediately, so a plain frame diff would lose the terminal state) and the
+//! per-job `timeline` published inside each job.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -18,18 +17,20 @@ use serde_json::Value;
 
 use crate::clock::Clock;
 use crate::model::{
-    ActionState, Attention, Current, Event, EventKind, Health, Job, Lifecycle, Outcome, WireTime,
+    Attention, Current, Event, EventKind, Health, Job, Lifecycle, Outcome, WireTime,
 };
 
 use super::dedupe::SeenEvents;
 use super::demo::DemoRows;
-use super::pending::{PendingAction, PendingQueue};
 use super::reaper::{PidProbe, Reaper};
 use super::timeline::{TimelineEntry, Timelines};
 
-/// Every job, its timeline, and the requests waiting on producers.
+/// This machine's open jobs the hub keeps at most; see `keep_under_cap`.
+pub const MAX_LOCAL_JOBS: usize = 500;
+
+/// Every job and its timeline.
 ///
-/// In memory only: jobs, timelines and pending requests never touch disk.
+/// In memory only: jobs and timelines never touch disk.
 pub struct JobStore {
     clock: Arc<dyn Clock>,
     /// Alias for "this machine" — fills empty job aliases and gates the reaper.
@@ -40,7 +41,6 @@ pub struct JobStore {
     reaper: Reaper,
     jobs: BTreeMap<String, Job>,
     timelines: Timelines,
-    pending: PendingQueue,
     seen: SeenEvents,
     last_hooks: BTreeMap<(String, String), String>,
     departed: Vec<Job>,
@@ -87,8 +87,8 @@ impl Serialize for JobView<'_> {
             .iter()
             .filter(|a| {
                 matches!(
-                    a.kind.to_ascii_lowercase().as_str(),
-                    "open" | "focus" | "open_logs" | "openlogs" | "copy" | "copy_summary"
+                    a.kind.as_str(),
+                    "open" | "focus" | "open_logs" | "copy_summary"
                 )
             })
             .cloned()
@@ -103,7 +103,7 @@ impl Serialize for JobView<'_> {
         }
         actions.sort_by_key(|a| match a.kind.as_str() {
             "open" | "focus" => 0,
-            "copy" | "copy_summary" => 1,
+            "copy_summary" => 1,
             _ => 2,
         });
         value["actions"] = serde_json::to_value(actions).map_err(serde::ser::Error::custom)?;
@@ -153,7 +153,6 @@ impl JobStore {
             reaper: Reaper::new(probe),
             jobs: BTreeMap::new(),
             timelines: Timelines::default(),
-            pending: PendingQueue::default(),
             seen: SeenEvents::default(),
             last_hooks: BTreeMap::new(),
             departed: Vec::new(),
@@ -185,7 +184,7 @@ impl JobStore {
 
     /// Apply a snapshot batch; returns how many jobs were **seen**.
     ///
-    /// Ended and legacy-noise rows count too: the producer reported them, and
+    /// Ended rows count too: the producer reported them, and
     /// `{"applied":N}` answers "how much of your batch did I read".
     pub fn remember_hook(&mut self, producer: &str, id: &str) -> bool {
         self.seen.remember(&format!("hook/{producer}/{id}"))
@@ -229,8 +228,8 @@ impl JobStore {
         }
     }
 
-    /// The full job body an event carries, when the port applies it as a
-    /// snapshot rather than a patch (`SubjectStore.swift:439`).
+    /// The full job body an event carries, when the store applies it as a
+    /// snapshot rather than a patch.
     fn body_to_apply(&self, event: &Event) -> Option<Job> {
         let full = event.job.clone()?;
         let as_snapshot = event.kind == EventKind::Snapshot
@@ -244,10 +243,6 @@ impl JobStore {
         // Job-level alias fallback, after envelope-level normalisation.
         if job.alias.is_empty() {
             job.alias.clone_from(&self.machine_alias);
-        }
-        if !job.is_conversation_job() {
-            self.drop_legacy_child(&job.id);
-            return;
         }
         if let Some(stored) = self.jobs.get(&job.id) {
             if job.version < stored.version {
@@ -272,10 +267,8 @@ impl JobStore {
             return;
         }
         self.remember_pid_start(&mut job);
-        let id = job.id.clone();
-        self.jobs.insert(id.clone(), job);
-        // A parent update also scrubs leftover child rows for that session.
-        self.purge_legacy_children(&id);
+        self.jobs.insert(job.id.clone(), job);
+        self.keep_under_cap();
     }
 
     fn patch_existing(&mut self, event: &Event) -> bool {
@@ -298,7 +291,7 @@ impl JobStore {
     }
 
     /// Create-on-miss: only a `job.created` event, or one carrying a name, may
-    /// open a job that the hub has never heard of (`SubjectStore.swift:462`).
+    /// open a job that the hub has never heard of.
     fn open_on_miss(&mut self, event: &Event) -> bool {
         if event.kind != EventKind::JobCreated && event.name.is_none() {
             return false;
@@ -323,14 +316,37 @@ impl JobStore {
             event.timestamp,
         );
         self.jobs.insert(next.id.clone(), next);
+        self.keep_under_cap();
         true
+    }
+
+    /// A quiet row stays until its session ends or its process is gone
+    /// (`reaper`): a conversation may wait days for its human. Only past
+    /// [`MAX_LOCAL_JOBS`], far beyond any real desk, does the least recently
+    /// updated one leave, so a producer that never ends its sessions cannot
+    /// grow the hub without bound.
+    fn keep_under_cap(&mut self) {
+        while self.jobs.len() > MAX_LOCAL_JOBS {
+            let Some(oldest) = self
+                .jobs
+                .values()
+                .min_by_key(|job| job.updated_at)
+                .map(|job| job.id.clone())
+            else {
+                return;
+            };
+            tracing::warn!(job = oldest, "too many open jobs; the stalest one leaves");
+            self.end_locally(&oldest, "evicted", "Too many open jobs", Outcome::Cancelled);
+            if self.jobs.contains_key(&oldest) {
+                return;
+            }
+        }
     }
 
     // ── Leaving ─────────────────────────────────────────────────────────────
 
     /// A closing job with its stored duration anchors kept, and `endedAt`
-    /// filled from the injected clock when the producer left it out
-    /// (`SubjectStore.swift:530`).
+    /// filled from the injected clock when the producer left it out.
     fn sealed(&self, job: Job) -> Job {
         let mut ended = job;
         if let Some(stored) = self.jobs.get(&ended.id) {
@@ -350,8 +366,6 @@ impl JobStore {
         let id = ended.id.clone();
         self.jobs.remove(&id);
         self.timelines.forget(&id);
-        // Legacy children of this conversation leave with their parent.
-        self.purge_legacy_children(&id);
         self.departed.push(ended);
     }
 
@@ -396,23 +410,6 @@ impl JobStore {
         job.set_pid_start(previous);
     }
 
-    fn drop_legacy_child(&mut self, id: &str) {
-        self.jobs.remove(id);
-        self.timelines.forget(id);
-    }
-
-    fn purge_legacy_children(&mut self, parent_id: &str) {
-        let children: Vec<String> = self
-            .jobs
-            .values()
-            .filter(|job| !job.is_conversation_job() && job.has_legacy_parent(parent_id))
-            .map(|job| job.id.clone())
-            .collect();
-        for id in children {
-            self.drop_legacy_child(&id);
-        }
-    }
-
     /// Local policy closes a row when its producer process is gone: the pid
     /// died, or it now belongs to a process that started later. Producers are
     /// not told — the hub never signals an agent.
@@ -447,43 +444,14 @@ impl JobStore {
 
     // ── Maintenance ─────────────────────────────────────────────────────────
 
-    /// Periodic tick: expire stale requests, then reap dead local producers
-    /// (`SubjectStore.swift:1021`).
+    /// Periodic tick: end the rows whose local producer process is gone.
     ///
     /// Reports whether it changed anything, so a caller driving it on a timer
     /// can tell a quiet tick from one that closed a row — the hub publishes a
     /// frame for the second kind only.
-    pub fn expire_and_reap(&mut self) -> bool {
-        let expired = self.expire_pending();
-        let reaped = self.reap_dead_local_producers();
-        if expired || reaped {
-            self.revision += 1;
-        }
-        expired || reaped
-    }
-
-    /// Mark every request past its TTL expired and re-state the actions they
-    /// referred to. `GET /v1/actions/pending` runs this before it filters, so a
-    /// stale request is never handed out.
-    pub fn expire_pending(&mut self) -> bool {
+    pub fn reap(&mut self) -> bool {
         let now = self.now();
-        let expired = self.pending.expire(now);
-        let changed = !expired.is_empty();
-        for reference in expired {
-            self.set_action_state(
-                &reference.job_id,
-                &reference.action_id,
-                ActionState::Expired,
-            );
-        }
-        changed
-    }
-
-    fn reap_dead_local_producers(&mut self) -> bool {
-        let now = self.now();
-        let victims = self
-            .reaper
-            .victims(self.jobs.values(), now, &self.machine_alias);
+        let victims = self.reaper.victims(self.jobs.values(), now);
         let reaped = !victims.is_empty();
         for victim in victims {
             self.end_locally(
@@ -493,14 +461,16 @@ impl JobStore {
                 Outcome::Cancelled,
             );
         }
+        if reaped {
+            self.revision += 1;
+        }
         reaped
     }
 
-    /// Seed the demo rows (`SubjectStore.swift:1090`).
+    /// Seed the demo rows.
     ///
     /// They enter through the same door as any reported job, so a demo row is
-    /// subject to every rule a real one is — including this machine's alias and
-    /// the legacy-noise filter.
+    /// subject to every rule a real one is — including this machine's alias.
     pub fn load_demo(&mut self) {
         let now = self.now();
         for job in DemoRows::new(self.machine_alias.clone(), now).jobs() {
@@ -517,100 +487,8 @@ impl JobStore {
         self.jobs.clear();
         self.departed.clear();
         self.timelines.clear();
-        self.pending.clear();
         self.seen.clear();
         self.last_hooks.clear();
-    }
-
-    // ── Pending actions (dormant — nothing enqueues today) ───────────────────
-
-    /// Bind a request to a declared action. `false` when the job or the action
-    /// is unknown: the hub never invents an action.
-    pub fn enqueue_pending(&mut self, id: &str, job_id: &str, action_id: &str) -> bool {
-        let Some((producer_id, action_kind, title)) = self.declared_action(job_id, action_id)
-        else {
-            return false;
-        };
-        let now = self.now();
-        self.pending.enqueue(PendingAction {
-            id: id.to_string(),
-            job_id: job_id.to_string(),
-            producer_id,
-            action_id: action_id.to_string(),
-            action_kind,
-            title: title.clone(),
-            requested_at: now,
-            state: ActionState::Pending,
-            result_message: None,
-            expires_at: None,
-        });
-        self.set_action_state(job_id, action_id, ActionState::Pending);
-        self.timelines
-            .record(job_id, "action.pending", format!("{title} → source"), now);
-        true
-    }
-
-    /// Open requests as a bare JSON array, optionally for one producer.
-    pub fn pending_json(&self, producer_id: Option<&str>) -> Value {
-        let open = self.pending.open(self.now(), producer_id);
-        // Plain data: the fallback is unreachable, and an empty array is the
-        // only answer that still honours "this endpoint returns an array".
-        serde_json::to_value(open).unwrap_or_else(|_| Value::Array(Vec::new()))
-    }
-
-    /// A producer reports how its action ended.
-    ///
-    /// Swift defers the re-arm to the main queue; the hub has no run loop, so a
-    /// succeeded/failed action returns to `available` inline — re-usable rather
-    /// than frozen (`SubjectStore.swift:984`).
-    pub fn complete_pending(
-        &mut self,
-        id: &str,
-        state: ActionState,
-        message: Option<&str>,
-        producer_id: Option<&str>,
-    ) -> bool {
-        let Some(done) = self.pending.complete(id, state, message, producer_id) else {
-            return false;
-        };
-        // An expired action stays expired; a succeeded/failed one re-arms so the
-        // row is usable again if the producer re-declares it.
-        let settled = match state {
-            ActionState::Expired => ActionState::Expired,
-            _ => ActionState::Available,
-        };
-        self.set_action_state(&done.job_id, &done.action_id, settled);
-        let title = message.map_or_else(
-            || format!("{}: {}", done.title, state.wire()),
-            str::to_string,
-        );
-        let now = self.now();
-        self.timelines
-            .record(&done.job_id, "action.completed", title, now);
-        true
-    }
-
-    fn declared_action(&self, job_id: &str, action_id: &str) -> Option<(String, String, String)> {
-        let job = self.jobs.get(job_id)?;
-        let action = job.actions.iter().find(|action| action.id == action_id)?;
-        Some((
-            job.producer.id.clone(),
-            action.kind.clone(),
-            action.title.clone(),
-        ))
-    }
-
-    fn set_action_state(&mut self, job_id: &str, action_id: &str, state: ActionState) {
-        let now = self.now();
-        let Some(job) = self.jobs.get_mut(job_id) else {
-            return;
-        };
-        let Some(action) = job.actions.iter_mut().find(|action| action.id == action_id) else {
-            return;
-        };
-        action.state = state;
-        job.updated_at = now;
-        self.revision += 1;
     }
 
     // ── Publication ─────────────────────────────────────────────────────────

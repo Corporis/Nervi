@@ -80,32 +80,6 @@ describe('App hub page', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/docs/get-started'));
     expectChineseHeading(/^Get started$/i);
   });
-
-  it('redirects retired surface routes onto homepage sections', async () => {
-    window.history.replaceState({}, '', '/macos');
-    const macos = renderWithProviders(<App />, { router: false });
-    await waitFor(() => {
-      expect(window.location.pathname).toBe('/');
-      expect(window.location.hash).toBe('#macos');
-    });
-    macos.unmount();
-
-    window.history.replaceState({}, '', '/tmux');
-    const tmux = renderWithProviders(<App />, { router: false });
-    await waitFor(() => {
-      expect(window.location.pathname).toBe('/');
-      expect(window.location.hash).toBe('#tmux');
-    });
-    tmux.unmount();
-
-    window.localStorage.setItem('nerve-locale', 'zh');
-    window.history.replaceState({}, '', '/tmux/zh');
-    renderWithProviders(<App />, { router: false });
-    await waitFor(() => {
-      expect(window.location.pathname).toBe('/');
-      expect(window.location.hash).toBe('#tmux');
-    });
-  });
 });
 
 describe('Docs subpages', () => {

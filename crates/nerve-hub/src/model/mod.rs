@@ -1,7 +1,7 @@
 //! Wire types: what producers report and what surfaces read back.
 //!
-//! Pure data plus the predicates that belong to the data (job identity, legacy
-//! noise, timeline titles). No storage, no HTTP, no display derivation.
+//! Pure data plus the predicates that belong to the data (job identity,
+//! timeline titles). No storage, no HTTP, no display derivation.
 
 pub mod envelope;
 pub mod event;

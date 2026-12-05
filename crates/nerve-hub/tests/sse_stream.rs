@@ -383,7 +383,7 @@ async fn test_a_frame_carries_exactly_the_two_contract_keys() {
         .unwrap_or_else(|| panic!("a frame must be a JSON object, got {frame}"));
     let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
     keys.sort_unstable();
-    // No delta protocol, no event-type tag, no cursor: jobs, departed, notify.
+    // No delta protocol, no event-type tag, no cursor.
     assert_eq!(
         keys,
         [
@@ -393,7 +393,6 @@ async fn test_a_frame_carries_exactly_the_two_contract_keys() {
             "machineId",
             "machines",
             "notifications",
-            "notify",
             "order",
             "protocolVersion",
             "revision",
@@ -401,7 +400,6 @@ async fn test_a_frame_carries_exactly_the_two_contract_keys() {
             "tabIndicators"
         ]
     );
-    assert_eq!(frame["notify"]["policy"], "single");
 }
 
 #[tokio::test]
@@ -564,12 +562,9 @@ async fn test_the_surface_label_does_not_change_the_frame() {
         .await;
     let plain = SseClient::connect(address, "").await.frame().await;
 
-    // `?surface=` names the connection for the notify lease. It never filters
-    // jobs. A draw-only connection is a watcher, not a notify candidate.
+    // `?surface=` names the connection in `/v1/health`. It never filters jobs.
     assert_eq!(labelled["jobs"], plain["jobs"]);
     assert_eq!(labelled["departed"], plain["departed"]);
-    assert_eq!(labelled["notify"]["watchers"], 1);
-    assert_eq!(labelled["notify"]["surfaces"], json!([]));
 }
 
 // ════════════════════════════════════════════════════════════════════════════

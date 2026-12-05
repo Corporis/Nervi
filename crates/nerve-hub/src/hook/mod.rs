@@ -2,7 +2,7 @@
 //!
 //! Claude Code and Grok POST their official hook JSON here (`type: "http"`).
 //! Codex has no HTTP hook type, so `nerve-hub hook` reads stdin and POSTs the
-//! same body. Mapping lives in the hub — one process, no Python, no trampoline.
+//! same body. Mapping lives in the hub — one process, no trampoline.
 
 use std::collections::HashMap;
 
@@ -139,12 +139,9 @@ pub fn jobs_from_event(
     } else if let Some(prev) = slots.supersede(slot.clone(), session.clone()) {
         jobs.push(build::ended_supersede(payload, producer, &prev, clock));
     }
-    let job = build::build_job(payload, producer, clock, &facets, &session);
-    // Python refused ids with two or more extra colons (legacy children).
-    if job.id.matches(':').count() >= 2 {
-        return jobs;
-    }
-    jobs.push(job);
+    jobs.push(build::build_job(
+        payload, producer, clock, &facets, &session,
+    ));
     jobs
 }
 

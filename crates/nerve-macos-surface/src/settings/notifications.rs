@@ -5,17 +5,21 @@
 use std::collections::BTreeSet;
 
 use gpui::{AnyElement, Context};
-use nerve_surface_core::{notify::NotifyPolicy, store::JobsSnapshot};
-use serde_json::json;
+use nerve_surface_core::store::JobsSnapshot;
+use serde_json::{Value, json};
 
 use super::{
     SettingsWindow,
-    controls::{Group, picker, stepper, toggle},
+    controls::{Group, Tone, button, stepper, toggle, value},
     stored::Stored,
     theme::Theme,
 };
+use crate::notifications::{Authorization, authorization, open_system_settings};
 
-/// `SettingsStore`'s quiet-hours defaults, in minutes after midnight.
+/// How long "Pause for 1 Hour" pauses, in seconds.
+const PAUSE_HOUR: i64 = 60 * 60;
+
+/// The default quiet hours, in minutes after midnight.
 const DND_START: i64 = 22 * 60;
 const DND_END: i64 = 8 * 60;
 const DND_STEP: i64 = 30;
@@ -32,7 +36,6 @@ const EVENTS: [(&str, &str); 6] = [
 ];
 
 pub(super) fn notifications(
-    view: &SettingsWindow,
     stored: &Stored,
     snapshot: &JobsSnapshot,
     theme: Theme,
@@ -42,20 +45,21 @@ pub(super) fn notifications(
         delivery(stored, theme, cx),
         events(stored, theme, cx),
         quiet_hours(stored, theme, cx),
-        broadcast(view, snapshot, theme, cx),
     ];
     let (producers, projects) = known(snapshot);
+    let producers = with_muted(producers, stored.strings("mutedProducerIds"));
+    let projects = with_muted(projects, stored.strings("mutedProjectIds"));
     if !producers.is_empty() {
         groups.push(
             muted(
                 "Muted Producers",
-                "mutedSourceIds",
+                "mutedProducerIds",
                 producers,
                 stored,
                 theme,
                 cx,
             )
-            .note("Producers that have reported since the hub started."),
+            .note("Producers with jobs now, and every producer you muted."),
         );
     }
     if !projects.is_empty() {
@@ -71,30 +75,89 @@ pub(super) fn notifications(
     groups
 }
 
+/// What macOS allows, in words, and whether the user must change it there.
+fn permission_words(authorization: Option<Authorization>) -> (&'static str, bool) {
+    match authorization {
+        Some(Authorization::Allowed) => ("Allowed", false),
+        Some(Authorization::Denied) => ("Off in System Settings", true),
+        Some(Authorization::NotDetermined) => ("Not Asked Yet", false),
+        None => ("Unavailable Outside Nerve.app", false),
+    }
+}
+
 fn delivery(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Group {
-    Group::new("Delivery")
-        .row(toggle(
-            "pause",
-            "Pause Notifications",
-            stored.flag("notificationsPaused", false),
+    let (permission, denied) = permission_words(authorization(cx));
+    let mut group = Group::new("Delivery").row(value("macOS Permission", permission, theme));
+    if denied {
+        group = group
+            .tone_note(
+                "macOS is not showing Nerve's banners. Turn on notifications for Nerve in System Settings.",
+                Tone::Danger,
+            )
+            .button(button(
+                "notification-settings",
+                "Open System Settings",
+                true,
+                theme,
+                cx,
+                |_, _| open_system_settings(),
+            ));
+    }
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let until = stored
+        .number("notificationsPausedUntil")
+        .filter(|until| *until > now);
+    let paused = stored.flag("notificationsPaused", false);
+    group = group.row(toggle(
+        "pause",
+        "Pause Notifications",
+        paused || until.is_some(),
+        true,
+        theme,
+        cx,
+        |_, on, cx| {
+            SettingsWindow::write(
+                cx,
+                [
+                    ("notificationsPaused", json!(on)),
+                    ("notificationsPausedUntil", Value::Null),
+                ],
+            )
+        },
+    ));
+    if let Some(until) = until.filter(|_| !paused) {
+        group = group.note(format!("Paused until {}.", local_time(until)));
+    }
+    if !paused {
+        group = group.button(button(
+            "pause-hour",
+            "Pause for 1 Hour",
             true,
             theme,
             cx,
-            |_, on, cx| SettingsWindow::write(cx, [("notificationsPaused", json!(on))]),
-        ))
-        .row(toggle(
-            "sound",
-            "Play Sounds",
-            stored.flag("notificationSoundEnabled", true),
-            true,
-            theme,
-            cx,
-            |_, on, cx| SettingsWindow::write(cx, [("notificationSoundEnabled", json!(on))]),
-        ))
+            move |_, cx| {
+                let until = time::OffsetDateTime::now_utc().unix_timestamp() + PAUSE_HOUR;
+                SettingsWindow::write(cx, [("notificationsPausedUntil", json!(until))]);
+            },
+        ));
+    }
+    group.row(toggle(
+        "sound",
+        "Play Sounds",
+        stored.flag("notificationSoundEnabled", true),
+        true,
+        theme,
+        cx,
+        |_, on, cx| SettingsWindow::write(cx, [("notificationSoundEnabled", json!(on))]),
+    ))
 }
 
 fn events(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Group {
-    let paused = stored.flag("notificationsPaused", false);
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let paused = stored.flag("notificationsPaused", false)
+        || stored
+            .number("notificationsPausedUntil")
+            .is_some_and(|until| until > now);
     let rows: Vec<AnyElement> = EVENTS
         .iter()
         .map(|(key, title)| {
@@ -117,6 +180,18 @@ fn events(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Gr
         .note("Turn Complete: an agent finished and waits at its prompt. Your Turn: it needs input, review or a decision. Waits on the system only color the ribbon.")
 }
 
+/// A Unix time as the user's clock shows it, e.g. "3:04 PM".
+fn local_time(unix: i64) -> String {
+    use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle};
+    let date = NSDate::dateWithTimeIntervalSince1970(unix as f64);
+    NSDateFormatter::localizedStringFromDate_dateStyle_timeStyle(
+        &date,
+        NSDateFormatterStyle::NoStyle,
+        NSDateFormatterStyle::ShortStyle,
+    )
+    .to_string()
+}
+
 /// `22:00`.
 fn clock(minutes: i64) -> String {
     let minutes = minutes.rem_euclid(DAY);
@@ -136,6 +211,17 @@ fn step_clock(minutes: i64, up: bool) -> i64 {
     next.rem_euclid(DAY)
 }
 
+/// One step of From or Until, skipping the other's time: quiet hours that
+/// start when they end would be none at all.
+fn step_quiet(minutes: i64, other: i64, up: bool) -> i64 {
+    let next = step_clock(minutes, up);
+    if next == other.rem_euclid(DAY) {
+        step_clock(next, up)
+    } else {
+        next
+    }
+}
+
 fn quiet_hours(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Group {
     let on = stored.flag("dndEnabled", false);
     let mut group = Group::new("Quiet Hours").row(toggle(
@@ -153,6 +239,11 @@ fn quiet_hours(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) 
             ("dnd-end", "dndEndMinutes", "Until", DND_END),
         ] {
             let minutes = stored.minutes(key, default);
+            let other = if key == "dndStartMinutes" {
+                stored.minutes("dndEndMinutes", DND_END)
+            } else {
+                stored.minutes("dndStartMinutes", DND_START)
+            };
             group = group.row(stepper(
                 id,
                 name,
@@ -161,47 +252,13 @@ fn quiet_hours(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) 
                 theme,
                 cx,
                 move |_, up, cx| {
-                    SettingsWindow::write(cx, [(key, json!(step_clock(minutes, up)))]);
+                    SettingsWindow::write(cx, [(key, json!(step_quiet(minutes, other, up)))]);
                 },
             ));
         }
         group = group.note("Banners wait until quiet hours end, every day.");
     }
     group
-}
-
-fn broadcast(
-    view: &SettingsWindow,
-    snapshot: &JobsSnapshot,
-    theme: Theme,
-    cx: &mut Context<SettingsWindow>,
-) -> Group {
-    let single = snapshot.notify.policy != NotifyPolicy::All;
-    let mut group = Group::new("Several Surfaces").row(picker(
-        view,
-        "policy",
-        "Banners Come From",
-        vec!["One Surface".into(), "Every Surface".into()],
-        usize::from(!single),
-        theme,
-        cx,
-        |this, index, cx| this.set_notify_policy(index == 0, cx),
-    ));
-    if single && let Some(owner) = snapshot.notify.owner.as_deref() {
-        group = group.note(format!("Showing banners now: {}.", surface_name(owner)));
-    }
-    group.note("With one surface, the hub picks a single open app to banner, so the same ask is not shown twice.")
-}
-
-/// A surface's label as a person knows the app.
-fn surface_name(label: &str) -> &str {
-    match label {
-        "macos" => "Nerve on this Mac",
-        "tether" => "Tether",
-        "vscode" => "VS Code",
-        "tmux" => "tmux",
-        other => other,
-    }
 }
 
 /// A name to show, and the id it is muted by.
@@ -234,6 +291,18 @@ fn known(snapshot: &JobsSnapshot) -> (Vec<Named>, Vec<Named>) {
         producers.into_iter().collect(),
         projects.into_iter().collect(),
     )
+}
+
+/// `names`, plus every muted id they lack: a muted producer with no jobs
+/// right now is still muted, so it stays where it can be unmuted.
+fn with_muted(names: Vec<Named>, muted: Vec<String>) -> Vec<Named> {
+    let mut all: BTreeSet<Named> = names.into_iter().collect();
+    for id in muted {
+        if !all.iter().any(|(_, known)| *known == id) {
+            all.insert((id.clone(), id));
+        }
+    }
+    all.into_iter().collect()
 }
 
 /// A switch per name; on mutes it.
@@ -278,10 +347,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_surface_is_named_as_its_app() {
-        assert_eq!(surface_name("macos"), "Nerve on this Mac");
-        assert_eq!(surface_name("vscode"), "VS Code");
-        assert_eq!(surface_name("newcomer"), "newcomer");
+    fn a_muted_producer_without_jobs_stays_listed() {
+        let known = vec![("Claude Code".to_owned(), "claude-code".to_owned())];
+        let listed = with_muted(known, vec!["claude-code".into(), "codex".into()]);
+        assert_eq!(
+            listed,
+            [
+                ("Claude Code".to_owned(), "claude-code".to_owned()),
+                ("codex".to_owned(), "codex".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_denial_sends_the_user_to_system_settings() {
+        assert!(permission_words(Some(Authorization::Denied)).1);
+        assert_eq!(
+            permission_words(Some(Authorization::Allowed)),
+            ("Allowed", false)
+        );
+        assert!(!permission_words(None).1);
     }
 
     #[test]
@@ -292,5 +377,12 @@ mod tests {
         assert_eq!(step_clock(0, false), 23 * 60 + 30);
         assert_eq!(step_clock(8 * 60 + 10, false), 8 * 60);
         assert_eq!(step_clock(8 * 60 + 10, true), 8 * 60 + 30);
+    }
+
+    #[test]
+    fn from_and_until_never_meet() {
+        assert_eq!(step_quiet(7 * 60 + 30, 8 * 60, true), 8 * 60 + 30);
+        assert_eq!(step_quiet(8 * 60 + 30, 8 * 60, false), 7 * 60 + 30);
+        assert_eq!(step_quiet(22 * 60, 8 * 60, true), 22 * 60 + 30);
     }
 }

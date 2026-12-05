@@ -4,9 +4,9 @@
 //! the AppKit window behind it.
 
 use gpui::{
-    App, Bounds, Context, CursorStyle, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Role, ScrollHandle, Size, Window, canvas, div, prelude::*, px,
-    size, svg,
+    App, Bounds, Context, CursorStyle, DispatchPhase, Global, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollHandle, Size, Window, canvas, div,
+    prelude::*, px, size, svg,
 };
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{NSApplication, NSWindow};
@@ -20,8 +20,8 @@ use crate::{
 
 /// The body's height before its first layout has been measured.
 const UNMEASURED_BODY_HEIGHT: f32 = 64.;
-/// A panel fitted to a short list stops shrinking here: below the saved
-/// height range, as Swift's fitted panel has no floor but its rows.
+/// A panel fitted to a short list stops shrinking here, below the saved
+/// height range: a fitted panel has no floor but its rows.
 const FITTED_MIN_HEIGHT: f32 = 80.;
 /// A drag shorter than this is a click on the grip, not a resize.
 const RESIZE_THRESHOLD: f32 = 2.;
@@ -30,6 +30,16 @@ const FRAME_TOLERANCE: f64 = 0.5;
 const GRIP_SIZE: f32 = 16.;
 const RESIZE_LABEL: &str = "Resize panel";
 const RESIZE_HINT: &str = "Resize panel · double-click to fit the rows";
+
+/// The height the last fitted panel settled on, for the next one to open at.
+struct LastFit(f32);
+
+impl Global for LastFit {}
+
+/// The height the last fitted panel settled on, if one has.
+pub(crate) fn last_fit(cx: &App) -> Option<f32> {
+    cx.try_global::<LastFit>().map(|fit| fit.0)
+}
 
 pub(super) struct ResizeDrag {
     start: NSPoint,
@@ -63,12 +73,14 @@ impl NativePanel {
 }
 
 impl Panel {
-    /// Resize to the rows after each layout, unless the user is dragging.
+    /// Resize to the rows (or the coach) after each layout, unless the user
+    /// is dragging.
     pub(super) fn fit_listener(
         &self,
         native: Option<Retained<NSWindow>>,
         item_count: usize,
         prefs: Preferences,
+        coaching: bool,
     ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
         let fitting = self.drag.is_none();
         let scroll = self.scroll.clone();
@@ -78,10 +90,15 @@ impl Panel {
             };
             let content = content_height(&scroll, item_count);
             let chrome = (window.viewport_size().height - body.size.height).as_f32();
-            let target = size(
-                px(prefs.panel_width),
-                px(panel_height(prefs, chrome + content)),
-            );
+            let height = if coaching {
+                coach_height(chrome + content)
+            } else {
+                panel_height(prefs, chrome + content)
+            };
+            let target = size(px(prefs.panel_width), px(height));
+            if !coaching && prefs.fit_panel && last_fit(cx) != Some(height) {
+                cx.set_global(LastFit(height));
+            }
             resize_panel(native.clone(), target, cx);
         }
     }
@@ -207,6 +224,15 @@ fn content_height(scroll: &ScrollHandle, item_count: usize) -> f32 {
     }
 }
 
+/// The coach shows whole, whatever the saved height: a first run must not
+/// have to find its Done button by scrolling. It is not a fit the list
+/// opens at later.
+fn coach_height(content: f32) -> f32 {
+    content
+        .ceil()
+        .clamp(FITTED_MIN_HEIGHT, PANEL_HEIGHT_RANGE.1)
+}
+
 fn panel_height(prefs: Preferences, content: f32) -> f32 {
     if prefs.fit_panel {
         content.ceil().clamp(FITTED_MIN_HEIGHT, prefs.panel_height)
@@ -273,6 +299,12 @@ mod tests {
         assert_eq!(panel_height(prefs, 70.), 80.);
         assert_eq!(panel_height(prefs, 118.5), 119.);
         assert_eq!(panel_height(prefs, 500.), 200.);
+    }
+
+    #[test]
+    fn the_coach_shows_whole_past_the_saved_height() {
+        assert_eq!(coach_height(472.2), 473.);
+        assert_eq!(coach_height(2000.), PANEL_HEIGHT_RANGE.1);
     }
 
     #[test]

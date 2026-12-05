@@ -6,11 +6,10 @@
 
 use std::path::Path;
 
-use gpui::App;
 use nerve_surface_core::{
     action::{self, Clipboard, Outcome, RowAction, ShellOpener},
     frame::JobView,
-    open::Reach,
+    open::{Reach, TerminalTab},
 };
 use objc2_app_kit::{NSPasteboard, NSWorkspace};
 use objc2_foundation::{NSArray, NSString, NSURL};
@@ -25,12 +24,6 @@ const REACH: Reach = Reach {
     ssh_urls: true,
 };
 
-/// Carry out `action` for `job` on this Mac. A navigation that succeeded has
-/// taken the user elsewhere (`opened`); a copy says what it copied.
-pub(crate) fn perform(job: &JobView, action: RowAction) -> Outcome {
-    action::perform(job, action, &Desktop, &mut Pasteboard)
-}
-
 /// The panel's row buttons, installed once by the composition root.
 pub(crate) struct MacRowActions;
 
@@ -39,8 +32,10 @@ impl RowActions for MacRowActions {
         REACH
     }
 
-    fn perform(&self, job: &JobView, action: RowAction, _cx: &mut App) -> Outcome {
-        perform(job, action)
+    /// A navigation that succeeded has taken the user elsewhere (`opened`);
+    /// a copy says what it copied. Runs off the main thread.
+    fn perform(&self, job: &JobView, action: RowAction) -> Outcome {
+        action::perform(job, action, &Desktop, &mut Pasteboard)
     }
 }
 
@@ -70,8 +65,8 @@ impl ShellOpener for Desktop {
         REACH
     }
 
-    fn focus_terminal(&self, device: &str) -> bool {
-        terminal_tab::focus(device)
+    fn focus_terminal(&self, tab: &TerminalTab) -> bool {
+        terminal_tab::focus(tab)
     }
 }
 

@@ -10,8 +10,8 @@
 //!
 //! [`to_file_uri`] is the encoder half of the `openURL` contract; the surfaces
 //! decode it. Its POSIX output is byte-for-byte what `nerve-hub` has always
-//! emitted, and `tests/file_uri.rs` pins that — four independent decoders (this
-//! crate, the Swift app, the VS Code extension, the site docs) read it.
+//! emitted, and `tests/file_uri.rs` pins that — independent decoders (this
+//! crate, the macOS app, the VS Code extension, the site docs) read it.
 //!
 //! The percent coding itself is `percent-encoding`'s: the encode set is
 //! declared rather than hand-matched, and the decoder already knows about

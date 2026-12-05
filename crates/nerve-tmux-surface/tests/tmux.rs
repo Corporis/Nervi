@@ -11,7 +11,7 @@
 //! pub const STATUS_OPTION: &str = "@nerve_status";
 //!
 //! /// One `tmux` invocation. **Arg array only.** There is no shell anywhere
-//! /// in this crate — the same rule `plugins/nerve/hooks/nerve_hook.py`
+//! /// in this crate — the same rule `plugins/nerve/hooks/nerve.py`
 //! /// follows (spec Domain basis, "tmux(1) 事实").
 //! pub trait TmuxRunner {
 //!     /// Run `tmux <args>`, answering its trimmed stdout.

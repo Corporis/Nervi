@@ -1,14 +1,17 @@
 //! Machines and About.
 
-use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px};
-use nerve_surface_core::hub::BASE_URL;
+use gpui::{AnyElement, ClipboardItem, Context, FontWeight, div, img, prelude::*, px};
+use nerve_surface_core::{hub::BASE_URL, store::JobsSnapshot};
 
 use super::{
     SettingsWindow,
     controls::{FOOTNOTE, Group, Tone, button, detail, switch, value},
-    machines::{Link, Machine, local_name},
+    machines::{Health, Link, Machine, local_name},
     theme::Theme,
 };
+use crate::panel::SETUP_GUIDE_URL;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub(super) fn machines(
     view: &SettingsWindow,
@@ -19,6 +22,9 @@ pub(super) fn machines(
         .row(value(local_name(), "Always Available", theme))
         .note("Jobs on this Mac report under its own name. Any other name a job reports is shown as it is.");
     let mut hosts = Group::new("SSH Hosts");
+    if let Some(error) = &view.hub_error {
+        hosts = hosts.tone_note(error.clone(), Tone::Danger);
+    }
     match &view.machines {
         None => hosts = hosts.row(value("Loading…", "", theme)),
         Some(Err(error)) => {
@@ -30,7 +36,10 @@ pub(super) fn machines(
         Some(Ok(list)) => {
             let rows: Vec<AnyElement> = list
                 .iter()
-                .map(|machine| host_row(machine, theme, cx))
+                .map(|machine| {
+                    let switching = view.switching.contains(&machine.id);
+                    host_row(machine, switching, theme, cx)
+                })
                 .collect();
             hosts = hosts.rows(rows);
             for machine in list {
@@ -56,7 +65,14 @@ pub(super) fn machines(
     vec![this_mac, hosts]
 }
 
-fn host_row(machine: &Machine, theme: Theme, cx: &mut Context<SettingsWindow>) -> AnyElement {
+/// `switching`: the switch was flipped and the hub has not answered yet; it
+/// shows where it is going, and a second click waits.
+fn host_row(
+    machine: &Machine,
+    switching: bool,
+    theme: Theme,
+    cx: &mut Context<SettingsWindow>,
+) -> AnyElement {
     let link = machine.link();
     let color = match link {
         Link::Connected => theme.success,
@@ -64,12 +80,18 @@ fn host_row(machine: &Machine, theme: Theme, cx: &mut Context<SettingsWindow>) -
         Link::Failed => theme.danger,
         Link::Idle => theme.secondary,
     };
-    let on = machine.enabled;
+    let on = machine.enabled != switching;
+    let (words, color) = match (switching, on) {
+        (true, true) => (Link::Connecting.title(), theme.warning),
+        (true, false) => ("Turning Off…", theme.secondary),
+        (false, true) => (link.title(), color),
+        (false, false) => ("Off", color),
+    };
     let state = div()
         .flex_none()
         .text_size(px(FOOTNOTE))
         .text_color(color)
-        .child(if on { link.title() } else { "Off" });
+        .child(words);
     let target = machine.clone();
     let key = format!("machine-{}", machine.id);
     detail(
@@ -91,11 +113,92 @@ fn host_row(machine: &Machine, theme: Theme, cx: &mut Context<SettingsWindow>) -
     .tab_index(0)
     .cursor_pointer()
     .focus_visible(move |style| style.border_color(theme.accent))
+    .when(switching, |row| row.opacity(0.7))
     .on_click(cx.listener(move |this, _, _, cx| this.set_enabled(target.clone(), !on, cx)))
     .into_any_element()
 }
 
-pub(super) fn about(theme: Theme, cx: &mut Context<SettingsWindow>) -> Vec<AnyElement> {
+/// What About says about the hub.
+fn hub_words(health: Option<&Result<Health, String>>) -> String {
+    match health {
+        None => "Checking…".into(),
+        Some(Ok(health)) => format!(
+            "Running · version {} · protocol {} · {} connected",
+            health.version, health.protocol, health.watchers
+        ),
+        Some(Err(_)) => "Not running".into(),
+    }
+}
+
+/// Everything a bug report needs, and no job's words: no names, prompts or
+/// paths.
+fn diagnostics(
+    health: Option<&Result<Health, String>>,
+    snapshot: &JobsSnapshot,
+    os: &str,
+) -> String {
+    let hub = match health {
+        Some(Ok(health)) => format!(
+            "version {}, protocol {}, {} connected",
+            health.version, health.protocol, health.watchers
+        ),
+        Some(Err(error)) => format!("unreachable ({error})"),
+        None => "not checked".into(),
+    };
+    let machines: Vec<String> = snapshot
+        .machines
+        .iter()
+        .map(|machine| machine["state"].as_str().unwrap_or("unknown").to_owned())
+        .collect();
+    [
+        format!("Nerve.app {VERSION}"),
+        format!("macOS {os}"),
+        format!("Hub: {hub} at {BASE_URL}"),
+        format!(
+            "Stream: {}{}",
+            if snapshot.offline { "offline" } else { "live" },
+            snapshot
+                .problem
+                .as_ref()
+                .map(|problem| format!(" ({problem:?})"))
+                .unwrap_or_default()
+        ),
+        format!(
+            "Jobs: {} ({} active), revision {}",
+            snapshot.jobs.len(),
+            snapshot.summary.total,
+            snapshot.revision
+        ),
+        format!(
+            "Remote machines: {}",
+            if machines.is_empty() {
+                "none".into()
+            } else {
+                machines.join(", ")
+            }
+        ),
+        format!("Logs: {}", nerve_surface_core::log::dir().display()),
+    ]
+    .join("\n")
+}
+
+/// `sw_vers -productVersion`, or "unknown".
+fn os_version() -> String {
+    std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|version| version.trim().to_owned())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+pub(super) fn about(
+    view: &SettingsWindow,
+    theme: Theme,
+    cx: &mut Context<SettingsWindow>,
+) -> Vec<AnyElement> {
     let heading = div()
         .flex()
         .flex_col()
@@ -113,7 +216,7 @@ pub(super) fn about(theme: Theme, cx: &mut Context<SettingsWindow>) -> Vec<AnyEl
             div()
                 .text_size(px(FOOTNOTE))
                 .text_color(theme.secondary)
-                .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
+                .child(format!("Version {VERSION}")),
         )
         .child(
             div()
@@ -124,21 +227,96 @@ pub(super) fn about(theme: Theme, cx: &mut Context<SettingsWindow>) -> Vec<AnyEl
                 .child("A quiet menu-bar pulse for agents, builds and long-running work."),
         )
         .into_any_element();
+    let health = view.health.as_ref();
+    let hub_color = match health {
+        Some(Ok(_)) => theme.success,
+        Some(Err(_)) => theme.danger,
+        None => theme.secondary,
+    };
     let facts = Group::default()
         .row(
             detail(
                 "Private by Design",
-                "Jobs, timelines and pending actions stay in memory. Only settings are saved on this Mac.",
+                "Jobs and their timelines stay in memory. Only settings are saved on this Mac.",
                 [],
                 theme,
             )
             .into_any_element(),
         )
-        .row(detail("Local Endpoint", format!("{BASE_URL}/v1/snapshot"), [], theme).into_any_element())
+        .row(
+            detail("Nerve Hub", hub_words(health), [], theme)
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(FOOTNOTE))
+                        .text_color(hub_color)
+                        .child(if matches!(health, Some(Ok(_))) { "●" } else { "○" }),
+                )
+                .into_any_element(),
+        )
         .button(button("welcome", "Show Welcome Tips", true, theme, cx, |_, cx| {
             SettingsWindow::write(cx, [("hasCompletedFirstRun", serde_json::json!(false))]);
             cx.defer(crate::app::show_panel);
         }))
+        .button(button("handbook", "Handbook", true, theme, cx, |_, cx| {
+            cx.open_url(SETUP_GUIDE_URL);
+        }))
+        .button(button("logs", "Open Logs Folder", true, theme, cx, |_, cx| {
+            let dir = nerve_surface_core::log::dir();
+            cx.open_url(&format!("file://{}", dir.display()));
+        }))
+        .button(button(
+            "diagnostics",
+            if view.diagnostics_copied {
+                "Copied"
+            } else {
+                "Copy Diagnostics"
+            },
+            true,
+            theme,
+            cx,
+            |this, cx| {
+                let snapshot = crate::app::snapshot(cx);
+                let text = diagnostics(this.health.as_ref(), &snapshot, &os_version());
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                this.diagnostics_copied = true;
+                cx.notify();
+            },
+        ))
+        .note("Diagnostics name versions, connection states and counts — never a job's name, prompt or path.")
         .render(theme);
     vec![heading, facts]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nerve_surface_core::testkit;
+    use serde_json::json;
+
+    #[test]
+    fn diagnostics_carry_versions_and_counts_but_no_job_s_words() {
+        let snapshot = JobsSnapshot {
+            jobs: testkit::jobs(json!([
+                {"id": "a", "name": "secret-project", "extensions": {"lastPrompt": "my password"}}
+            ])),
+            ..JobsSnapshot::default()
+        };
+        let health = Ok(Health {
+            version: "0.1.0".into(),
+            protocol: 2,
+            watchers: 2,
+        });
+        let text = diagnostics(Some(&health), &snapshot, "26.1");
+        assert!(text.contains(VERSION) && text.contains("macOS 26.1"));
+        assert!(text.contains("version 0.1.0, protocol 2"));
+        assert!(text.contains("Jobs: 1"));
+        assert!(!text.contains("secret-project") && !text.contains("password"));
+    }
+
+    #[test]
+    fn about_says_whether_the_hub_runs() {
+        assert_eq!(hub_words(None), "Checking…");
+        assert_eq!(hub_words(Some(&Err("down".into()))), "Not running");
+    }
 }

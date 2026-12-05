@@ -9,7 +9,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly NERVE_BASE="http://127.0.0.1:17890"
 readonly NERVE_FIXTURE="$ROOT/fixtures/demo_snapshot.json"
 readonly NERVE_SURFACE_FIXTURE="$ROOT/fixtures/surface_demo_snapshot.json"
-readonly NERVE_GPUI_APP="$ROOT/target/Nerve-GPUI.app"
+readonly NERVE_APP="$ROOT/target/Nerve.app"
 # The oldest macOS the app's icon is compiled for.
 readonly NERVE_MIN_MACOS="14.0"
 
@@ -21,6 +21,7 @@ nerve_hub_pid=""
 nerve_hub_log=""
 nerve_tmux_label=""
 nerve_tmux_helper=""
+nerve_remote_dir=""
 
 nerve_fail() {
   echo "FAIL: $*" >&2
@@ -53,11 +54,15 @@ Dev launcher and verify harness. Nothing runs unless you pass a flag.
 
 Dev options (combine as needed):
   --build              cargo build --workspace --release
-  --run, --gpui        build + open the macOS app (quits a running one)
-  --build-gpui         build the macOS app bundle; its debug nerve-hub
-                       starts only when no installed hub is found
+  --run                build + open the macOS app (quits a running one)
+  --package            release Nerve.app in target/package/Nerve-<version>.dmg
+                       (ad hoc; add --sign <Developer ID> [--notarize <profile>])
+  --build-app          build the macOS app bundle (target/Nerve.app); its
+                       debug nerve-hub starts only when no installed hub is found
   --tmux               cargo install nerve-hub + nerve-tmux-surface; wire ~/.tmux.conf
   --tmux-reload        tmux source-file ~/.tmux.conf
+  --tether             install or update surfaces/tether in Tether (then Settings →
+                       Extensions → Nerve → Reload)
   --demo               POST fixtures/demo_snapshot.json (hub must already be up)
   --demo-surfaces      Launch seeded, real tmux + VS Code surfaces for screenshots
 
@@ -65,6 +70,7 @@ Verify / test (each is standalone):
   --verify-loop        ingest contract E2E (needs hub on :17890)
   --verify-surface     macOS surface regression (starts hub if needed)
   --verify-tmux        tmux surface E2E (isolated tmux server)
+  --verify-remote      a machine that drops off shows its jobs offline (fake ssh)
   --verify-vscode      VS Code surface unit tests
   --vscode             watch the VS Code extension (F5 in a vsc-ext window)
   --check-plugin       reject forbidden plugin package files
@@ -116,30 +122,148 @@ nerve_build_rust() {
 # exits and cleans up its own `staging`, while it is still in scope. That is
 # the one exception to the script-scope trap convention at the top, and it
 # leaves the script's own EXIT trap untouched.
-nerve_build_gpui() (
-  [[ "$(uname -s)" == Darwin ]] || nerve_fail "GPUI preview requires macOS"
+#
+# $1 is the cargo profile (dev or release), $2 where the bundle goes, $3 the
+# signing identity: `-` signs ad hoc, anything else is a Developer ID that
+# gets the hardened runtime and a secure timestamp, as notarization requires.
+nerve_bundle() (
+  local profile="$1" dest="$2" identity="$3"
+  [[ "$(uname -s)" == Darwin ]] || nerve_fail "the macOS app requires macOS"
   cd "$ROOT"
-  cargo build --locked --target-dir "$ROOT/target" -p nerve-hub -p nerve-macos-surface
+  cargo build --locked --target-dir "$ROOT/target" --profile "$profile" -p nerve-hub -p nerve-macos-surface
 
-  local staging bundle
-  staging=$(mktemp -d "$ROOT/target/nerve-gpui.XXXXXX")
+  local out staging bundle version plist
+  [[ "$profile" == dev ]] && out="$ROOT/target/debug" || out="$ROOT/target/$profile"
+  version=$(cargo pkgid -p nerve-macos-surface | sed 's/.*[@#]//')
+  staging=$(mktemp -d "$ROOT/target/nerve-app.XXXXXX")
   trap 'rm -rf -- "$staging"' EXIT
-  bundle="$staging/Nerve-GPUI.app"
+  bundle="$staging/Nerve.app"
+  plist="$bundle/Contents/Info.plist"
   mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-  cp "$ROOT/crates/nerve-macos-surface/Info.plist" "$bundle/Contents/Info.plist"
-  cp "$ROOT/target/debug/nerve-hub" "$ROOT/target/debug/nerve-macos-surface" "$bundle/Contents/MacOS/"
+  cp "$ROOT/crates/nerve-macos-surface/Info.plist" "$plist"
+  cp "$out/nerve-hub" "$bundle/Contents/MacOS/"
+  cp "$out/nerve-macos-surface" "$bundle/Contents/MacOS/Nerve"
   xcrun actool --compile "$bundle/Contents/Resources" --platform macosx \
     --minimum-deployment-target "$NERVE_MIN_MACOS" --app-icon AppIcon \
     --output-partial-info-plist "$staging/assets.plist" \
     "$ROOT/crates/nerve-macos-surface/assets/Assets.xcassets"
-  /usr/libexec/PlistBuddy -c "Merge '$staging/assets.plist'" "$bundle/Contents/Info.plist"
-  # Notification permission is keyed to CFBundleIdentifier
-  # (app.nerve.Nerve.GPUI), which the ad-hoc signature carries.
-  codesign --force --sign - "$bundle"
-  rm -rf -- "$NERVE_GPUI_APP"
-  mv "$bundle" "$NERVE_GPUI_APP"
-  echo "Built: $NERVE_GPUI_APP"
+  /usr/libexec/PlistBuddy -c "Merge '$staging/assets.plist'" \
+    -c "Add :CFBundleShortVersionString string $version" \
+    -c "Add :CFBundleVersion string $version" \
+    -c "Add :LSMinimumSystemVersion string $NERVE_MIN_MACOS" "$plist"
+  # Notification permission and the settings domain are keyed to
+  # CFBundleIdentifier (app.nerve.Nerve), which the signature carries. The
+  # hub inside is signed first: a bundle's signature seals what it holds.
+  if [[ "$identity" == - ]]; then
+    codesign --force --sign - "$bundle/Contents/MacOS/nerve-hub"
+    codesign --force --sign - "$bundle"
+  else
+    local entitlements="$ROOT/crates/nerve-macos-surface/Nerve.entitlements"
+    codesign --force --timestamp --options runtime --sign "$identity" "$bundle/Contents/MacOS/nerve-hub"
+    codesign --force --timestamp --options runtime --entitlements "$entitlements" \
+      --sign "$identity" "$bundle"
+  fi
+  codesign --verify --strict --deep "$bundle"
+  rm -rf -- "$dest"
+  mkdir -p "$(dirname "$dest")"
+  mv "$bundle" "$dest"
+  echo "Built: $dest"
 )
+
+nerve_build_app() {
+  nerve_bundle dev "$NERVE_APP" -
+}
+
+# A release Nerve.app in a disk image: target/package/Nerve-<version>.dmg.
+# Ad hoc unless --sign names a Developer ID; --notarize then submits it with
+# that `xcrun notarytool store-credentials` profile and staples the ticket.
+nerve_package() {
+  local identity="$NERVE_SIGN_IDENTITY" profile="$NERVE_NOTARY_PROFILE"
+  local dir="$ROOT/target/package" version dmg volume
+  [[ -n "$profile" && "$identity" == - ]] && nerve_fail "--notarize needs --sign <Developer ID Application identity>"
+  version=$(cargo pkgid -p nerve-macos-surface | sed 's/.*[@#]//')
+  dmg="$dir/Nerve-$version.dmg"
+  nerve_bundle release "$dir/Nerve.app" "$identity"
+
+  volume=$(mktemp -d "$ROOT/target/nerve-dmg.XXXXXX")
+  cp -R "$dir/Nerve.app" "$volume/"
+  ln -s /Applications "$volume/Applications"
+  rm -f -- "$dmg"
+  hdiutil create -quiet -volname "Nerve $version" -srcfolder "$volume" -fs HFS+ -format UDZO "$dmg"
+  rm -rf -- "$volume"
+  if [[ "$identity" != - ]]; then
+    codesign --force --timestamp --sign "$identity" "$dmg"
+  fi
+  if [[ -n "$profile" ]]; then
+    xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait
+    xcrun stapler staple "$dmg"
+    spctl --assess --type open --context context:primary-signature --verbose "$dmg"
+  fi
+  hdiutil verify -quiet "$dmg"
+  nerve_cask "$version" "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" >"$dir/nerve.rb"
+  echo "Packaged: $dmg"
+  echo "Cask:     $dir/nerve.rb (for the tap, once the DMG is a release asset)"
+}
+
+# The Homebrew cask for a DMG published as the GitHub release asset
+# v<version>/Nerve-<version>.dmg. Only a notarized DMG opens without a
+# Gatekeeper warning.
+nerve_cask() {
+  local version="$1" sha="$2"
+  cat <<CASK
+cask "nerve" do
+  version "$version"
+  sha256 "$sha"
+
+  url "https://github.com/Roy-Kid/nerve/releases/download/v#{version}/Nerve-#{version}.dmg"
+  name "Nerve"
+  desc "Menu-bar status for your agents and long jobs"
+  homepage "https://github.com/Roy-Kid/nerve"
+
+  depends_on macos: ">= :sonoma"
+
+  app "Nerve.app"
+
+  uninstall quit: "app.nerve.Nerve"
+
+  zap trash: [
+    "~/Library/Logs/Nerve",
+    "~/Library/Preferences/app.nerve.Nerve.plist",
+  ]
+end
+CASK
+}
+
+# The Tether app whose plugin library this machine uses: an installed copy
+# first, then a sibling checkout's build.
+nerve_tether_bin() {
+  local app
+  for app in /Applications/Tether.app "$HOME/Applications/Tether.app" "$ROOT/../Tether/build/Tether.app"; do
+    if [[ -x "$app/Contents/MacOS/tether-desktop" ]]; then
+      echo "$app/Contents/MacOS/tether-desktop"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Through Tether's own package path, so the copy it runs is the one in this
+# checkout: update when installed, install otherwise.
+nerve_tether_install() {
+  local bin id package out
+  bin=$(nerve_tether_bin) || nerve_fail "no Tether.app in /Applications, ~/Applications or ../Tether/build"
+  package="$ROOT/surfaces/tether"
+  id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$package/manifest.json")
+  if out=$("$bin" --update-plugin "$id" "$package" 2>&1); then
+    echo "ok: updated $id in Tether"
+  elif [[ "$out" == *"not installed"* ]]; then
+    "$bin" --install-plugin "$package" || nerve_fail "Tether refused the package"
+    echo "ok: installed $id in Tether"
+  else
+    nerve_fail "Tether refused the update: $out"
+  fi
+  echo "Load it with Settings → Extensions → Nerve → Reload (or restart Tether)."
+}
 
 nerve_inject_demo() {
   local base="$NERVE_BASE"
@@ -223,13 +347,7 @@ assert len(active) == 4
 print("active", len(active), "OK model checks")
 PY
 
-  curl -sf "$base/v1/actions/pending?producerId=t" | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d,list); print('pending_ok', len(d))"
-
   local code
-  code=$(curl -s -o /tmp/nerve_action_result.json -w "%{http_code}" -X POST "$base/v1/actions/result?producerId=missing" \
-    -H 'Content-Type: application/json' -d '{"id":"nope","state":"succeeded","message":"x"}')
-  test "$code" = "404"
-
   echo "== open alias accepted =="
   code=$(curl -s -o /tmp/nerve_unknown_alias.json -w "%{http_code}" -X POST "$base/v1/snapshot" \
     -H 'Content-Type: application/json' -d '{"alias":"__not_configured__","jobs":[]}')
@@ -238,8 +356,96 @@ PY
   echo "ALL OK"
 }
 
+# Acceptance 5 of goal.md: a machine that drops off keeps its last jobs,
+# marked offline, and they come back online with it. testing/remote/ssh plays
+# the remote machine; the hub runs with a temporary HOME, so neither a real
+# machine nor ~/.nerve is touched. Needs :17890 free.
+nerve_verify_remote() {
+  local hub="$ROOT/target/debug/nerve-hub" base="$NERVE_BASE"
+  nerve_port_free || nerve_fail ":17890 is already serving — stop it and retry"
+  cargo build --locked -p nerve-hub
+  nerve_remote_dir="$(mktemp -d "${TMPDIR:-/tmp}/nerve-verify-remote.XXXXXX")"
+  local dir="$nerve_remote_dir"
+  cleanup_remote() {
+    [[ -n "$nerve_hub_pid" ]] && { kill "$nerve_hub_pid" 2>/dev/null || true; wait "$nerve_hub_pid" 2>/dev/null || true; }
+    pkill -f "$ROOT/testing/remote/ssh" 2>/dev/null || true
+    [[ -n "$nerve_remote_dir" ]] && rm -rf -- "$nerve_remote_dir"
+    return 0
+  }
+  trap cleanup_remote EXIT
+  mkdir -p "$dir/home"
+
+  echo "== isolated hub, fake ssh on PATH =="
+  HOME="$dir/home" PATH="$ROOT/testing/remote:$PATH" \
+    FAKE_REMOTE_FRAME="$dir/frame.json" FAKE_REMOTE_DOWN="$dir/down" \
+    "$hub" serve >"$dir/hub.log" 2>&1 &
+  nerve_hub_pid=$!
+  nerve_wait_health "$nerve_hub_pid" 100 || { cat "$dir/hub.log" >&2; nerve_fail "hub never answered"; }
+
+  echo "== the remote's frame: this hub's own, under another machine id =="
+  curl -sf -X POST "$base/v1/snapshot" -H 'Content-Type: application/json' \
+    --data @"$NERVE_FIXTURE" >/dev/null || nerve_fail "POST /v1/snapshot failed"
+  curl -sN --max-time 2 "$base/v1/stream?localOnly=true" | grep -m1 '^data:' | sed 's/^data: *//' >"$dir/local.json" || true
+  python3 - "$dir/local.json" "$dir/frame.json" <<'PY' || nerve_fail "no local-only frame to stand in for the remote"
+import json, sys
+frame = json.load(open(sys.argv[1]))
+assert frame["jobs"], "the local-only frame has no jobs"
+frame["machineId"] = "m-verify-remote"
+for job in frame["jobs"]:
+    job["machineId"] = "m-verify-remote"
+json.dump(frame, open(sys.argv[2], "w"))
+PY
+  curl -sf -X POST "$base/v1/clear" >/dev/null || nerve_fail "POST /v1/clear failed"
+
+  echo "== connect =="
+  curl -sf -X PUT "$base/v1/machines" -H 'Content-Type: application/json' \
+    --data '{"id":"verify-remote","host":"verify-remote","enabled":true}' >/dev/null || nerve_fail "PUT /v1/machines failed"
+  curl -sf -X POST "$base/v1/machines/verify-remote/connect" >/dev/null || nerve_fail "connect failed"
+  nerve_remote_expect connected
+  echo "ok: the remote's jobs are shown, online"
+
+  echo "== the machine drops off =="
+  touch "$dir/down"
+  pkill -f "$ROOT/testing/remote/ssh -n -N" || nerve_fail "no tunnel to cut"
+  nerve_remote_expect offline
+  echo "ok: its last jobs stay, marked Offline"
+
+  echo "== it comes back =="
+  rm -f "$dir/down"
+  nerve_remote_expect connected
+  echo "ok: online again"
+  echo "ALL OK"
+}
+
+# Wait (up to 20 s) until the remote's jobs read `connected` (online) or
+# `offline` (kept, labelled Offline), and the machine is in that state.
+nerve_remote_expect() {
+  python3 - "$NERVE_BASE" "$1" <<'PY' || nerve_fail "the remote never became $1"
+import json, sys, time, urllib.request
+base, want = sys.argv[1], sys.argv[2]
+def get(path):
+    return json.load(urllib.request.urlopen(base + path))
+deadline = time.time() + 20
+seen = None
+while time.time() < deadline:
+    machine = next((m for m in get("/v1/machines") if m["id"] == "verify-remote"), {})
+    remote = [j for j in get("/v1/jobs") if j.get("machineId") == "m-verify-remote"]
+    online = [j["display"].get("sourceOnline") for j in remote]
+    labels = [j["display"].get("statusLabel", "") for j in remote]
+    seen = (machine.get("state"), online, labels)
+    if remote and want == "connected" and machine.get("state") == "connected" and all(online):
+        sys.exit(0)
+    if remote and want == "offline" and machine.get("state") != "connected" \
+            and not any(online) and all(label.endswith("· Offline") for label in labels):
+        sys.exit(0)
+    time.sleep(0.25)
+print(f"last seen: {seen}", file=sys.stderr)
+sys.exit(1)
+PY
+}
+
 nerve_verify_surface() {
-  local app="$NERVE_GPUI_APP"
+  local app="$NERVE_APP"
   local hub="$app/Contents/MacOS/nerve-hub"
   local fixture="$NERVE_FIXTURE"
   local base="$NERVE_BASE"
@@ -256,8 +462,8 @@ nerve_verify_surface() {
   trap cleanup EXIT
 
   echo "== bundled hub =="
-  [[ -d "$app" ]] || nerve_fail "no app bundle at $app — run ./scripts/nerve.sh --build-gpui first"
-  [[ -f "$hub" ]] || nerve_fail "no nerve-hub in $app/Contents/MacOS — run ./scripts/nerve.sh --build-gpui"
+  [[ -d "$app" ]] || nerve_fail "no app bundle at $app — run ./scripts/nerve.sh --build-app first"
+  [[ -f "$hub" ]] || nerve_fail "no nerve-hub in $app/Contents/MacOS — run ./scripts/nerve.sh --build-app"
   [[ -x "$hub" ]] || nerve_fail "$hub is not executable"
   "$hub" --help >/dev/null 2>&1 || nerve_fail "$hub did not run"
   echo "ok: $hub"
@@ -375,7 +581,20 @@ nerve_verify_tmux() {
   echo "ok: $socket"
 
   echo "== nerve.tmux wires the surface =="
+  # A hook of the user's own, which installing must not replace.
+  tmux -L "$label" set-hook -g after-new-window 'set -g @nerve_verify_user_hook on'
   "$plugin" || nerve_fail "nerve.tmux exited $?"
+
+  local hooks
+  hooks="$(tmux -L "$label" show-hooks -g after-new-window 2>/dev/null)"
+  grep -qF '@nerve_verify_user_hook' <<<"$hooks" || nerve_fail "install replaced the user's after-new-window hook"
+  grep -qF 'after-new-window[87]' <<<"$hooks" || nerve_fail "Nerve's after-new-window hook is not in its own slot"
+  echo "ok: the user's hook kept; Nerve's in after-new-window[87]"
+
+  local bind_q
+  bind_q="$(tmux -L "$label" list-keys -T prefix 2>/dev/null | grep -E '^bind-key +-T prefix +q ' || true)"
+  grep -qF 'display-panes' <<<"$bind_q" || nerve_fail "prefix + q lost display-panes"
+  echo "ok: prefix + q -> close in the sidebar, display-panes elsewhere"
 
   local bind_e
   bind_e="$(tmux -L "$label" list-keys -T prefix 2>/dev/null | grep -F 'nerve-tmux-surface' | grep -F 'toggle ' || true)"
@@ -563,30 +782,40 @@ APPLESCRIPT
 
 # --- main dispatcher ---
 DO_BUILD=0
-DO_BUILD_GPUI=0
-DO_GPUI=0
+DO_BUILD_APP=0
+DO_RUN_APP=0
 DO_TMUX=0
 DO_TMUX_RELOAD=0
+DO_TETHER=0
 DO_DEMO=0
 DO_DEMO_SURFACES=0
 DO_VERIFY_LOOP=0
 DO_VERIFY_SURFACE=0
 DO_VERIFY_TMUX=0
+DO_VERIFY_REMOTE=0
 DO_VERIFY_VSCODE=0
 DO_VSCODE=0
+DO_PACKAGE=0
+NERVE_SIGN_IDENTITY=-
+NERVE_NOTARY_PROFILE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build) DO_BUILD=1 ;;
-    --run|--gpui) DO_BUILD_GPUI=1; DO_GPUI=1 ;;
-    --build-gpui) DO_BUILD_GPUI=1 ;;
+    --run) DO_BUILD_APP=1; DO_RUN_APP=1 ;;
+    --build-app) DO_BUILD_APP=1 ;;
+    --package) DO_PACKAGE=1 ;;
+    --sign) shift; NERVE_SIGN_IDENTITY="${1:?--sign needs an identity}" ;;
+    --notarize) shift; NERVE_NOTARY_PROFILE="${1:?--notarize needs a notarytool profile}" ;;
     --tmux) DO_TMUX=1 ;;
     --tmux-reload) DO_TMUX_RELOAD=1 ;;
+    --tether) DO_TETHER=1 ;;
     --demo) DO_DEMO=1 ;;
     --demo-surfaces) DO_DEMO_SURFACES=1 ;;
     --verify-loop) DO_VERIFY_LOOP=1 ;;
     --verify-surface) DO_VERIFY_SURFACE=1 ;;
     --verify-tmux) DO_VERIFY_TMUX=1 ;;
+    --verify-remote) DO_VERIFY_REMOTE=1 ;;
     --verify-vscode) DO_VERIFY_VSCODE=1 ;;
     --vscode) DO_VSCODE=1 ;;
     --check-plugin) python3 -B "$ROOT/scripts/check-plugin.py"; exit $? ;;
@@ -600,8 +829,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ $DO_BUILD -eq 0 && $DO_BUILD_GPUI -eq 0 && $DO_TMUX -eq 0 && $DO_TMUX_RELOAD -eq 0 && $DO_DEMO -eq 0 && $DO_DEMO_SURFACES -eq 0 \
-  && $DO_VERIFY_LOOP -eq 0 && $DO_VERIFY_SURFACE -eq 0 && $DO_VERIFY_TMUX -eq 0 \
+if [[ $DO_BUILD -eq 0 && $DO_BUILD_APP -eq 0 && $DO_PACKAGE -eq 0 && $DO_TMUX -eq 0 && $DO_TMUX_RELOAD -eq 0 && $DO_TETHER -eq 0 && $DO_DEMO -eq 0 && $DO_DEMO_SURFACES -eq 0 \
+  && $DO_VERIFY_LOOP -eq 0 && $DO_VERIFY_SURFACE -eq 0 && $DO_VERIFY_TMUX -eq 0 && $DO_VERIFY_REMOTE -eq 0 \
   && $DO_VERIFY_VSCODE -eq 0 && $DO_VSCODE -eq 0 ]]; then
   nerve_usage
   exit 2
@@ -612,18 +841,22 @@ if [[ $DO_BUILD -eq 1 ]]; then
   nerve_build_rust
 fi
 
-if [[ $DO_BUILD_GPUI -eq 1 ]]; then
-  nerve_build_gpui
+if [[ $DO_BUILD_APP -eq 1 ]]; then
+  nerve_build_app
 fi
 
-if [[ $DO_GPUI -eq 1 ]]; then
+if [[ $DO_PACKAGE -eq 1 ]]; then
+  nerve_package
+fi
+
+if [[ $DO_RUN_APP -eq 1 ]]; then
   # `open` of a running app only activates it — the just-built binary would
   # never replace it. The hub is not this name; it keeps running.
-  if pgrep -x nerve-macos-surface >/dev/null 2>&1; then
-    killall nerve-macos-surface 2>/dev/null || true
+  if pgrep -x Nerve >/dev/null 2>&1; then
+    killall Nerve 2>/dev/null || true
     sleep 0.4
   fi
-  open "$NERVE_GPUI_APP"
+  open "$NERVE_APP"
 fi
 
 if [[ $DO_TMUX -eq 1 ]]; then
@@ -632,6 +865,10 @@ if [[ $DO_TMUX -eq 1 ]]; then
   CARGO_TARGET_DIR="$ROOT/target" cargo install --force --path "$ROOT/crates/nerve-tmux-surface"
   nerve_ensure_tmux_conf
   echo "tmux: prefix + e toggles the sidebar"
+fi
+
+if [[ $DO_TETHER -eq 1 ]]; then
+  nerve_tether_install
 fi
 
 if [[ $DO_TMUX_RELOAD -eq 1 ]]; then
@@ -664,6 +901,10 @@ fi
 
 if [[ $DO_VERIFY_TMUX -eq 1 ]]; then
   nerve_verify_tmux
+fi
+
+if [[ $DO_VERIFY_REMOTE -eq 1 ]]; then
+  nerve_verify_remote
 fi
 
 if [[ $DO_VERIFY_VSCODE -eq 1 ]]; then

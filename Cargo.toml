@@ -15,7 +15,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
-repository = "https://github.com/RoyKid/nerve"
+repository = "https://github.com/Roy-Kid/nerve"
 
 [workspace.lints.rust]
 # nerve-hub is a network daemon on loopback; nothing here needs `unsafe`.
@@ -26,9 +26,8 @@ repository = "https://github.com/RoyKid/nerve"
 # - `crates/nerve-platform`: the process probes (Win32 `OpenProcess` /
 #   `GetExitCodeProcess`, macOS `proc_pidinfo`) in `src/pid/`.
 # - `crates/nerve-macos-surface`: the notification delegate
-#   (`notifications/center.rs`), block observers (`observers.rs`),
-#   NSAppleScript (`terminal_tab.rs`) and the settings write
-#   (`settings_blob.rs`).
+#   (`notifications/center.rs`), block observers (`observers.rs`), the
+#   settings write (`settings_blob.rs`) and the login item (`login_item.rs`).
 # Those are the only exceptions; add lints here and in both crates.
 unsafe_code = "forbid"
 

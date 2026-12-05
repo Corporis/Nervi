@@ -129,6 +129,14 @@ test('the ribbon follows hub-selected jobs and the macOS default size curve', ()
   assert.ok(model.isStatusPhrase('Turn complete'));
   assert.ok(!model.isStatusPhrase('Finished Bash'));
 });
+test('a dark background lifts every colour 4% toward white, as the macOS ribbon does', () => {
+  const job = { display: { status: 'running', paintsRibbon: true } };
+  const dark = model.status([job], true, { total: 1 }, model.preferences(), false, '', true);
+  // 0x0A84FF: 10 → 20, 132 → 137, 255 stays.
+  assert.equal(dark.segments[0].color, 0x1489FF);
+  assert.equal(dark.ribbon.idleColor, 0x939397);
+  assert.deepEqual(model.shown([0x0A84FF], false), [0x0A84FF]);
+});
 test('macOS preferences set ribbon size, palette, idle visibility and motion', () => {
   const prefs = model.preferences({ ribbonLengthScale: 1, ribbonThickness: 5,
     hideWhenIdle: true, ribbonMotionStyle: 'statusPulse',
@@ -143,12 +151,12 @@ test('macOS preferences set ribbon size, palette, idle visibility and motion', (
 });
 test('notification preferences preserve OS eligibility and pass DND and mute settings to Hub', () => {
   const settings = { dndEnabled: true, dndStartMinutes: 1260, dndEndMinutes: 420,
-    mutedSourceIds: ['codex'], mutedProjectIds: ['/tmp/project'], notificationSoundEnabled: false };
+    mutedProducerIds: ['codex'], mutedProjectIds: ['/tmp/project'], notificationSoundEnabled: false };
   const result = model.notificationPreferences(settings, true, 60);
   assert.equal(result.enabled, true);
   assert.equal(result.sound, false);
   assert.deepEqual([result.dndEnabled, result.dndStart, result.dndEnd, result.utcOffsetMinutes], [true, 1260, 420, 60]);
-  assert.deepEqual([result.mutedSources, result.mutedProjects], [['codex'], ['/tmp/project']]);
+  assert.deepEqual([result.mutedProducers, result.mutedProjects], [['codex'], ['/tmp/project']]);
   assert.equal(model.notificationPreferences(settings, false, 60).enabled, false);
   assert.equal(model.notificationPreferences({...settings, notificationsPaused: true}, true, 60).enabled, false);
 });
@@ -157,12 +165,12 @@ test('a restarted page without a settings snapshot keeps the remembered notifica
   const first = model.notificationMemory(storage);
   await first.load();
   const real = { notificationsPaused: true, notificationSoundEnabled: false, dndEnabled: true,
-    dndStartMinutes: 1260, mutedSourceIds: ['codex'], mutedProjectIds: ['/tmp/project'], ribbonThickness: 5 };
+    dndStartMinutes: 1260, mutedProducerIds: ['codex'], mutedProjectIds: ['/tmp/project'], ribbonThickness: 5 };
   assert.equal(first.settings(real, true), real);
   await settled();
   // Only the notification fields are stored.
   assert.deepEqual(JSON.parse(storage.value()), { notificationsPaused: true, notificationSoundEnabled: false,
-    dndEnabled: true, dndStartMinutes: 1260, mutedSourceIds: ['codex'], mutedProjectIds: ['/tmp/project'] });
+    dndEnabled: true, dndStartMinutes: 1260, mutedProducerIds: ['codex'], mutedProjectIds: ['/tmp/project'] });
   const restarted = model.notificationMemory(storage);
   await restarted.load();
   assert.deepEqual(hubPreferences(restarted.settings({}, false)), hubPreferences(real));
@@ -177,7 +185,7 @@ test('nothing remembered and no settings snapshot configures default notificatio
   assert.equal(hubPreferences({}).enabled, true);
 });
 test('a real settings snapshot overrides the remembered notification preferences and replaces them', async () => {
-  const storage = notificationStorage(JSON.stringify({ notificationsPaused: true, mutedSourceIds: ['codex'] }));
+  const storage = notificationStorage(JSON.stringify({ notificationsPaused: true, mutedProducerIds: ['codex'] }));
   const memory = model.notificationMemory(storage);
   await memory.load();
   const real = { notifyFailure: false, longTaskSuccessThresholdSeconds: null };
@@ -200,7 +208,7 @@ test('an unchanged settings snapshot is written once', async () => {
 });
 test('malformed remembered notification preferences are ignored', async () => {
   for (const value of ['bad json', 'null', '[]', '"paused"', '7', '{"notificationsPaused":"yes"}',
-    '{"mutedSourceIds":"codex"}', '{"mutedProjectIds":[1]}', '{"dndStartMinutes":"late"}',
+    '{"mutedProducerIds":"codex"}', '{"mutedProjectIds":[1]}', '{"dndStartMinutes":"late"}',
     '{"notificationsPaused":true,"dndEnabled":1}']) {
     const memory = model.notificationMemory(notificationStorage(value));
     await memory.load();
@@ -218,7 +226,7 @@ test('a late storage read cannot overwrite newer real notification settings', as
   const memory = model.notificationMemory(storage);
   const loading = memory.load();
   memory.settings({ notificationsPaused: true }, true);
-  resolve(JSON.stringify({ notificationsPaused: false, mutedSourceIds: ['stale'] }));
+  resolve(JSON.stringify({ notificationsPaused: false, mutedProducerIds: ['stale'] }));
   await loading;
   assert.deepEqual(memory.settings({}, false), { notificationsPaused: true });
   await settled();
@@ -324,10 +332,93 @@ test('a grouping write made by mode reports its failure like select does', async
   assert.deepEqual(failures, ['disk full']);
   await assert.rejects(grouping.select('machine', 'status'), /disk full/);
 });
+test('a failed notification settings send is said only when the person can act on it', () => {
+  const denied = new Error('consentDenied');
+  assert.match(model.settingsProblem(denied, { live: true, wanted: true }), /revoked · .*Network Access → Allow…/);
+  assert.match(model.settingsProblem(new Error('unavailable'), { live: true, wanted: true }), /trying again/);
+  // The connection already says the hub is down; with notifications off nothing is missing.
+  assert.equal(model.settingsProblem(denied, { live: false, wanted: true }), '');
+  assert.equal(model.settingsProblem(denied, { live: true, wanted: false }), '');
+  assert.equal(model.settingsProblem(null, { live: true, wanted: true }), '');
+});
+
 test('a problem the host should know about is said beside the counts', () => {
   const rows = model.jobs(frame);
   const quiet = model.status(rows, true, frame.summary);
   const problem = model.status(rows, true, frame.summary, model.preferences(), false, 'Notification settings not sent to Nerve hub');
   assert.equal(problem.label, quiet.label + ' · Notification settings not sent to Nerve hub');
   assert.equal(model.status(rows, false, frame.summary, model.preferences(), false, 'x').label, 'Nerve · Disconnected · x');
+});
+
+// The list Tether draws over the ribbon (`panel.set`).
+function listState(overrides = {}) {
+  return { jobs: model.jobs(frame), machines: frame.machines || [], summary: frame.summary, phase: 'live',
+    phaseLabel: 'Connected', problem: '', prefs: model.preferences(), group: 'priority', expanded: new Set(),
+    selected: undefined, dark: false, now: Date.parse('2026-01-01T00:00:00Z'), localMachine: frame.machineId,
+    ...overrides };
+}
+const kinds = items => items.map(item => item.type);
+const withinTetherLimits = panel => {
+  assert.ok(panel.toolbar.length <= 12 && panel.rows.length <= 256);
+  for (const item of [...panel.toolbar, ...panel.rows.flat()]) {
+    for (const key of ['text', 'help']) {
+      if (item[key] !== undefined) assert.ok(!/[\u0000-\u001f\u007f-\u009f]/.test(item[key]) && item[key].length <= 1024, item[key]);
+    }
+    for (const key of ['id', 'press']) if (item[key] !== undefined) assert.ok(item[key].length <= 128);
+  }
+};
+
+test('the list has the counts and controls, then each section and its jobs in hub order', () => {
+  const { panel, presses } = model.panel(listState());
+  withinTetherLimits(panel);
+  assert.deepEqual(kinds(panel.toolbar), ['dot', 'text', 'spacer', 'button', 'button', 'button', 'button']);
+  assert.equal(panel.toolbar[1].text, '2 running · 1 need you');
+  assert.deepEqual(panel.toolbar.filter(item => item.type === 'button').map(item => item.id), ['group', 'refresh', 'clear', 'settings']);
+  const headers = panel.rows.filter(row => row[0].type === 'header').map(row => row[0].text);
+  assert.deepEqual(headers, ['Needs you', 'Active']);
+  const opened = panel.rows.flatMap(row => row.filter(item => item.press)).map(item => presses.get(item.press).job.id);
+  assert.deepEqual(opened, ['demo-4', 'demo-3', 'demo-2', 'demo-1']);
+  const problem = panel.rows.find(row => row[1]?.press && presses.get(row[1].press).job.id === 'demo-4');
+  assert.equal(problem[0].color, model.colors[model.order.indexOf('problem')]);
+  assert.notEqual(model.panel(listState({ dark: true })).panel.rows[1][0].color, problem[0].color);
+});
+
+test('a job opened for details lists what it said, where it lives, its timeline and its copy action', () => {
+  const closed = model.panel(listState()).panel.rows.length;
+  const { panel, presses } = model.panel(listState({ expanded: new Set(['demo-3']) }));
+  withinTetherLimits(panel);
+  assert.ok(panel.rows.length > closed);
+  const copy = panel.rows.flat().find(item => item.type === 'button' && presses.get(item.id)?.kind === 'copy');
+  assert.equal(presses.get(copy.id).job.id, 'demo-3');
+  const more = panel.rows.flat().find(item => item.type === 'button' && presses.get(item.id)?.kind === 'more'
+    && presses.get(item.id).job.id === 'demo-3');
+  assert.equal(more.symbol, 'chevron.down');
+});
+
+test('without the hub the list says why, offers a reconnect and cannot clear', () => {
+  const label = 'Hub unavailable · last snapshot retained';
+  const { panel } = model.panel(listState({ phase: 'offline', phaseLabel: label, jobs: [], summary: {} }));
+  assert.equal(panel.toolbar[1].text, label);
+  assert.equal(panel.toolbar.find(item => item.id === 'clear').enabled, false);
+  assert.match(panel.toolbar.find(item => item.id === 'refresh').help, /Reconnect/);
+  assert.deepEqual(panel.rows, []);
+  assert.equal(panel.empty.title, label);
+});
+
+test('the list stays inside what Tether accepts: no control characters and at most 256 rows', () => {
+  const base = model.jobs(frame)[0];
+  const many = Array.from({ length: 400 }, (_, index) => ({ ...base, id: `job-${index}`, name: `bad\u0007name\n${index}`,
+    display: { ...base.display, role: 'job', section: 'active' } }));
+  const { panel } = model.panel(listState({ jobs: many }));
+  withinTetherLimits(panel);
+  assert.equal(panel.rows.length, 256);
+  assert.match(panel.rows.at(-1)[0].text, /more rows$/);
+  assert.equal(panel.rows[1][1].text, 'bad name 0');
+});
+
+test('the group button steps through priority, status and machine', () => {
+  assert.equal(model.nextGroup('priority'), 'status');
+  assert.equal(model.nextGroup('status'), 'machine');
+  assert.equal(model.nextGroup('machine'), 'priority');
+  assert.match(model.panel(listState()).panel.toolbar.find(item => item.id === 'group').help, /group by Status/);
 });

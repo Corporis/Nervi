@@ -283,6 +283,7 @@ pub(super) fn button(
         .child(title);
     if enabled {
         ring(button, theme)
+            .active(move |style| style.bg(theme.pressed))
             .on_click(cx.listener(move |this, _, _, cx| act(this, cx)))
             .into_any_element()
     } else {
@@ -326,6 +327,7 @@ pub(super) fn picker(
             .child(icon("updown.svg", 10., theme.secondary)),
         theme,
     )
+    .active(move |style| style.bg(theme.pressed))
     .on_click(cx.listener(move |this, _, _, cx| this.toggle_menu(id, cx)));
     let pick = Rc::new(pick);
     let menu = div()
@@ -342,6 +344,7 @@ pub(super) fn picker(
         .children(options.into_iter().enumerate().map(|(index, title)| {
             let pick = Rc::clone(&pick);
             let accent = theme.accent;
+            let on_accent = crate::panel::theme::on(accent);
             div()
                 .id(ElementId::Name(format!("menu-{id}-{index}").into()))
                 .debug_selector(move || format!("menu-{id}-{index}"))
@@ -356,8 +359,8 @@ pub(super) fn picker(
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .hover(move |item| item.bg(accent).text_color(gpui::white()))
-                .focus_visible(move |item| item.bg(accent).text_color(gpui::white()))
+                .hover(move |item| item.bg(accent).text_color(on_accent))
+                .focus_visible(move |item| item.bg(accent).text_color(on_accent))
                 .child(div().w(px(12.)).when(index == selected, |slot| {
                     slot.child(icon("check.svg", 10., theme.text))
                 }))
@@ -423,6 +426,7 @@ pub(super) fn stepper(
         if enabled {
             let step = Rc::clone(&step);
             ring(button, theme)
+                .active(move |style| style.bg(theme.pressed))
                 .on_click(cx.listener(move |this, _, _, cx| step(this, up, cx)))
                 .into_any_element()
         } else {

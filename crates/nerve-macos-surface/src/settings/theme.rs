@@ -20,6 +20,8 @@ pub(super) struct Theme {
     pub(super) tertiary: Rgba,
     /// A push button's and a pop-up's fill.
     pub(super) control: Rgba,
+    /// That fill while the mouse holds it down.
+    pub(super) pressed: Rgba,
     /// The chosen sidebar row.
     pub(super) selection: Rgba,
     /// A menu's ground: opaque, over anything.
@@ -58,6 +60,7 @@ impl Theme {
             secondary: ink(if dark { 0.55 } else { 0.5 }),
             tertiary: ink(if dark { 0.3 } else { 0.26 }),
             control: pick(0xe7e7e9, 0x3a3a3a),
+            pressed: pick(0xd1d1d6, 0x4a4a4a),
             selection: ink(if dark { 0.12 } else { 0.08 }),
             menu: pick(0xffffff, 0x323232),
             accent: system_accent(dark),
@@ -72,6 +75,19 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::panel::theme::contrast;
+
+    #[test]
+    fn settings_text_reads_on_its_cards_and_a_press_shows() {
+        for dark in [false, true] {
+            let theme = Theme::new(dark, true);
+            assert!(contrast(theme.text, theme.card) >= 7.);
+            assert!(contrast(theme.secondary, theme.card) >= 3.);
+            // The pressed fill is a visible step from the resting control.
+            assert!(contrast(theme.pressed, theme.control) >= 1.15);
+        }
+    }
 
     #[test]
     fn the_sidebar_is_solid_when_transparency_is_reduced() {

@@ -163,6 +163,18 @@ fn test_the_fallback_is_the_last_resort() {
     assert_eq!(locate_with_fallback(&[], None).0, None);
 }
 
+/// A release bundle's own hub is asked before any install.
+#[test]
+fn test_a_first_directory_outranks_every_install() {
+    let (probe, asked) = FakeProbe::new(&[first(), bundled()], None);
+    let found = HubLocator::with_fixed_directories(probe, HOME, install_dirs())
+        .with_first("/bundle/Contents/MacOS")
+        .locate();
+
+    assert_eq!(found, Some(bundled()));
+    assert_eq!(*asked.borrow(), vec![bundled()]);
+}
+
 // ── What each platform really searches ──────────────────────────────────────
 
 #[cfg(unix)]

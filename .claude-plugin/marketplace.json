@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "nerve",
-  "description": "Nerve — agent status plugins that push Claude Code, Codex, and Grok sessions into a local status hub, shown in the macOS menu bar, the Windows tray, tmux, or VS Code.",
+  "description": "Nerve — agent status plugins that push Claude Code, Codex, and Grok sessions into a local status hub, shown in the macOS menu bar, tmux, VS Code, or Tether.",
   "owner": {
     "name": "Nerve",
     "email": "lijichen365@gmail.com"

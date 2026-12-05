@@ -1,5 +1,4 @@
-//! What an expanded row shows (Swift `ExpandableSubjectRow.detailBlock`),
-//! and the "Subtasks N" label of an open group.
+//! What an expanded row shows, and the "Subtasks N" label of an open group.
 //!
 //! GPUI has no selectable text, so every value copies itself on click.
 
@@ -16,16 +15,12 @@ use nerve_surface_core::{
 use super::{
     Panel, clock, hook,
     list::{is_member, row_id},
-    row::icon_button,
+    row::{icon_button, text_inset},
     theme::Theme,
     tooltip::tip,
 };
 use crate::preferences::MemberVisibility;
 
-/// Where details start: under the row's columns, past the dot.
-const DETAILS_INSET: f32 = 40.;
-/// A member's details sit one tree level further in.
-const MEMBER_EXTRA_INSET: f32 = 14.;
 const PROMPT_LINES: usize = 4;
 const VALUE_LINES: usize = 2;
 const RECENT_ENTRIES: usize = 5;
@@ -34,6 +29,7 @@ const TIME_WIDTH: f32 = 52.;
 const COPY_HINT: &str = "Click to copy";
 const COPIED: &str = "Copied";
 
+/// A details label, in the case every details label uses.
 fn section_label(title: &str, theme: Theme) -> Div {
     div()
         .flex()
@@ -42,10 +38,23 @@ fn section_label(title: &str, theme: Theme) -> Div {
         .text_size(px(10.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.tertiary)
-        .child(title.to_uppercase())
+        .child(title.to_owned())
 }
 
-/// Swift's hint for a group with nothing to list under the current setting.
+/// A value's label, or "Copied" in the accent right after a click copied it.
+fn value_label(label: &'static str, copied: bool, theme: Theme) -> Div {
+    let text = if copied { COPIED } else { label };
+    div()
+        .text_color(if copied { theme.accent } else { theme.tertiary })
+        .child(text)
+}
+
+/// A value's hover text: all of it, since the row shows only a few lines.
+fn copy_hint(value: &str) -> String {
+    format!("{value}\n\n{COPY_HINT}")
+}
+
+/// The hint for a group with nothing to list under the current setting.
 fn empty_subtasks_hint(visibility: MemberVisibility) -> &'static str {
     match visibility {
         MemberVisibility::Never => "Subtasks hidden (Settings → Batch members: Groups only)",
@@ -55,7 +64,7 @@ fn empty_subtasks_hint(visibility: MemberVisibility) -> &'static str {
 }
 
 /// "Doing": the producer's own words for the current step, unless they only
-/// name a status (Swift `detailBlock`). Not [`detail_activity`]: that reads
+/// name a status. Not [`detail_activity`]: that reads
 /// the hub's activity, which an ask title may have replaced, and Doing keeps
 /// the step itself; both drop the same phrases through [`is_status_phrase`].
 ///
@@ -70,7 +79,7 @@ fn doing(job: &JobView) -> Option<&str> {
     (!text.is_empty() && !is_status_phrase(text)).then_some(text)
 }
 
-/// The label/value rows under the prompt, in Swift's order.
+/// The label/value rows under the prompt, in the order they are shown.
 fn meta_fields(job: &JobView) -> Vec<(&'static str, String)> {
     let project = job
         .context
@@ -90,8 +99,15 @@ fn meta_fields(job: &JobView) -> Vec<(&'static str, String)> {
 }
 
 impl Panel {
-    pub(super) fn subtasks(&self, count: usize, theme: Theme, cx: &Context<Self>) -> Div {
-        let inset = div().pl(px(DETAILS_INSET)).pr_4().py_1();
+    /// `group` is the open group the label counts the members of.
+    pub(super) fn subtasks(
+        &self,
+        group: &JobView,
+        count: usize,
+        theme: Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let inset = div().pl(px(text_inset(group, false))).pr_4().py_1();
         if count > 0 {
             return inset.child(
                 section_label("Subtasks", theme)
@@ -108,12 +124,7 @@ impl Panel {
     }
 
     pub(super) fn details(&self, job: &JobView, theme: Theme, cx: &Context<Self>) -> Div {
-        let inset = DETAILS_INSET
-            + if is_member(job) {
-                MEMBER_EXTRA_INSET
-            } else {
-                0.
-            };
+        let inset = text_inset(job, is_member(job));
         let id = row_id(job);
         div()
             .flex()
@@ -132,14 +143,13 @@ impl Panel {
                     .p_2()
                     .rounded_md()
                     .bg(theme.group_fill)
-                    .children(
-                        job.extensions
-                            .last_prompt
-                            .as_deref()
-                            .map(|prompt| prompt_block(&id, prompt, theme, cx).into_any_element()),
-                    )
+                    .children(job.extensions.last_prompt.as_deref().map(|prompt| {
+                        let copied = self.just_copied(&value_id(&id, PROMPT));
+                        prompt_block(&id, prompt, copied, theme, cx).into_any_element()
+                    }))
                     .children(meta_fields(job).into_iter().map(|(label, value)| {
-                        meta_row(&id, label, value, theme, cx).into_any_element()
+                        let copied = self.just_copied(&value_id(&id, label));
+                        meta_row(&id, label, value, copied, theme, cx).into_any_element()
                     }))
                     .children(self.action_buttons(job, theme, cx))
                     .children(recent_block(job, theme)),
@@ -170,21 +180,23 @@ impl Panel {
         theme: Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let (icon, help): (&'static str, SharedString) = match kind {
-            RowAction::Open => ("open.svg", hook::open_title(job, cx)),
-            RowAction::Copy => ("copy.svg", action.title.clone().into()),
-            RowAction::Log => ("log.svg", action.title.clone().into()),
+        let (icon, help, key): (&'static str, SharedString, &str) = match kind {
+            RowAction::Open => ("open.svg", hook::open_title(job, cx), "⏎"),
+            RowAction::Copy => ("copy.svg", action.title.clone().into(), "⌘C"),
+            RowAction::Log => ("log.svg", action.title.clone().into(), "⌘L"),
         };
         let id = format!("{}#action-{}", row_id(job), action.id);
         icon_button(id, icon, help.clone(), theme)
-            .tooltip(tip(help))
+            .tooltip(tip(format!("{help} ({key})")))
             .on_click(self.row_action(job, kind, cx))
     }
+}
 
-    pub(super) fn copied(&mut self, cx: &mut Context<Self>) {
-        self.message = Some((COPIED.into(), std::time::Instant::now()));
-        cx.notify();
-    }
+const PROMPT: &str = "Prompt";
+
+/// The element id of a details value, which is also what "Copied" tracks.
+fn value_id(row: &SharedString, label: &str) -> String {
+    format!("{row}#{label}")
 }
 
 /// A value that copies itself: GPUI text cannot be selected.
@@ -196,36 +208,42 @@ fn copyable(
     cx: &Context<Panel>,
 ) -> Stateful<Div> {
     let copy = value.clone();
+    let id = SharedString::from(id);
+    let copied = id.clone();
     div()
-        .id(SharedString::from(id))
+        .id(id)
         .flex_1()
         .min_w_0()
         .line_clamp(lines)
         .text_color(theme.secondary)
         .cursor_pointer()
-        .tooltip(tip(COPY_HINT))
+        .tooltip(tip(copy_hint(&value)))
         .on_click(cx.listener(move |panel, _, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-            panel.copied(cx);
+            panel.copied(copied.clone(), cx);
         }))
         .child(value)
 }
 
-fn prompt_block(row: &SharedString, prompt: &str, theme: Theme, cx: &Context<Panel>) -> Div {
+fn prompt_block(
+    row: &SharedString,
+    prompt: &str,
+    copied: bool,
+    theme: Theme,
+    cx: &Context<Panel>,
+) -> Div {
     div()
         .flex()
         .flex_col()
         .gap(px(2.))
         .pb(px(2.))
         .child(
-            div()
+            value_label(PROMPT, copied, theme)
                 .text_size(px(10.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.tertiary)
-                .child("Prompt"),
+                .font_weight(FontWeight::SEMIBOLD),
         )
         .child(copyable(
-            format!("{row}#prompt"),
+            value_id(row, PROMPT),
             prompt.to_owned(),
             PROMPT_LINES,
             theme,
@@ -237,6 +255,7 @@ fn meta_row(
     row: &SharedString,
     label: &'static str,
     value: String,
+    copied: bool,
     theme: Theme,
     cx: &Context<Panel>,
 ) -> Div {
@@ -244,14 +263,12 @@ fn meta_row(
         .flex()
         .gap_2()
         .child(
-            div()
+            value_label(label, copied, theme)
                 .w(px(LABEL_WIDTH))
-                .flex_none()
-                .text_color(theme.tertiary)
-                .child(label),
+                .flex_none(),
         )
         .child(copyable(
-            format!("{row}#{label}"),
+            value_id(row, label),
             value,
             VALUE_LINES,
             theme,
@@ -259,23 +276,32 @@ fn meta_row(
         ))
 }
 
-/// The newest timeline entries, each with its time of day.
+/// The newest timeline entries, each with its time of day — or its date,
+/// when it is not from today — and all of it on hover.
 fn recent_block(job: &JobView, theme: Theme) -> Option<AnyElement> {
     let entries = clock::recent(&job.timeline, RECENT_ENTRIES);
     if entries.is_empty() {
         return None;
     }
-    let rows = entries.into_iter().map(|entry| {
+    let row = row_id(job);
+    let today = clock::Today::now();
+    let rows = entries.into_iter().enumerate().map(|(index, entry)| {
+        let hint = match entry.at {
+            Some(at) => format!("{}\n{}", clock::date_time(at), entry.title),
+            None => entry.title.clone(),
+        };
         div()
+            .id(SharedString::from(format!("{row}#recent-{index}")))
             .flex()
             .gap_2()
+            .tooltip(tip(hint))
             .child(
                 div()
                     .w(px(TIME_WIDTH))
                     .flex_none()
                     .text_size(px(10.))
-                    .text_color(theme.tertiary)
-                    .child(entry.at.map(clock::time_of_day).unwrap_or_default()),
+                    .text_color(theme.timestamp)
+                    .child(entry.at.map(|at| today.stamp(at)).unwrap_or_default()),
             )
             .child(
                 div()
@@ -295,13 +321,7 @@ fn recent_block(job: &JobView, theme: Theme) -> Option<AnyElement> {
             .pt_1()
             .border_t_1()
             .border_color(theme.rule)
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(10.))
-                    .text_color(theme.tertiary)
-                    .child("Recent"),
-            )
+            .child(section_label("Recent", theme).pt(px(0.)))
             .children(rows)
             .into_any_element(),
     )

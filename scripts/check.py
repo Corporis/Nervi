@@ -5,6 +5,7 @@ A CI job (`.github/workflows/ci.yml`) is setup, then `scripts/check.py --job
 pre-commit hook runs the job this host can (`macos` on a Mac).
 """
 import argparse
+import fcntl
 from pathlib import Path
 import subprocess
 import sys
@@ -28,14 +29,17 @@ def macos() -> None:
     # A green `cargo test` here says nothing about a `cfg(windows)` arm this
     # target never compiles; checking it costs no Windows machine.
     run("cargo", "check", *PORTABLE, "--all-targets", "--all-features", "--target", "x86_64-pc-windows-msvc")
-    run(sys.executable, "sources/agents/tests/test_nerve_hook.py")
-    run(sys.executable, "sources/agents/tests/test_hook_slots.py")
+    run(sys.executable, "testing/plugin/test_nerve_hook.py")
+    run(sys.executable, "testing/plugin/test_hook_slots.py")
     run("node", "--test", "plugins/nerve/hooks/nerve.test.js")
     run(sys.executable, "scripts/check-plugin.py")
+    run(sys.executable, "scripts/check-versions.py")
     run("npm", "ci", cwd=ROOT / "vsc-ext")
+    run("npm", "run", "typecheck", cwd=ROOT / "vsc-ext")
     run("npm", "test", cwd=ROOT / "vsc-ext")
     run("node", "--test", "testing/tether/model.test.cjs")
     run("npm", "ci", cwd=ROOT / "index")
+    run("npm", "run", "typecheck", cwd=ROOT / "index")
     run("npm", "test", cwd=ROOT / "index")
     run("npm", "run", "build", cwd=ROOT / "index")
 
@@ -51,12 +55,7 @@ def one_at_a_time():
     path.parent.mkdir(exist_ok=True)
     lock = open(path, "a+")
     try:
-        if sys.platform == "win32":
-            import msvcrt
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return None
     return lock

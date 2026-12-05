@@ -23,7 +23,7 @@ export const docNav: DocNavItem[] = [
   {
     slug: 'machines',
     title: 'Machines & remotes',
-    summary: 'SSH reverse tunnels so remote agents report to this Mac.',
+    summary: 'This Mac’s hub follows each remote machine’s own hub over SSH.',
   },
   {
     slug: 'tmux',
@@ -66,7 +66,7 @@ const zhDocNav: DocNavItem[] = [
   {
     slug: 'machines',
     title: '机器与远程主机',
-    summary: '通过 SSH 反向隧道，让远程 agent 向这台 Mac 报告。',
+    summary: '这台 Mac 的 hub 通过 SSH 跟随每台远程机器自己的 hub。',
   },
   {
     slug: 'tmux',
@@ -158,7 +158,7 @@ export const docPages: DocPage[] = [
       { type: 'h2', text: 'Tether on macOS' },
       {
         type: 'p',
-        text: 'Tether can dynamically install Nerve as a web plugin: in Settings → Extensions → Install, select surfaces/tether from this checkout. It adds a jobs panel and a persistent bottom ribbon. Allow its network permission to read the local hub stream. Keep nerve-hub running separately; installing the web package does not install or launch native code. Disable or uninstall it from the same Extensions pane.',
+        text: 'Tether can dynamically install Nerve as a web plugin: in Settings → Extensions → Install, select surfaces/tether from this checkout. It adds a persistent ribbon to the status bar; clicking it opens the job list just above it. Tether draws that list itself, so it looks like the rest of Tether. Allow its network permission to read the local hub stream. Keep nerve-hub running separately; installing the web package does not install or launch native code. Disable or uninstall it from the same Extensions pane.',
       },
       {
         type: 'p',
@@ -170,7 +170,7 @@ export const docPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: 'The first launch of Nerve and of Tether asks for notification permission. If that was declined, each app offers to open System Settings → Notifications. Asks, failures, and long completions then notify through the elected surface. The menu bar app stays first while it is connected and notifications are allowed, so the two do not both interrupt. An Ask that nobody could show is tried again when a surface becomes eligible. A notification that was already sent is not replayed.',
+        text: 'The first launch of Nerve and of Tether asks for notification permission. If that was declined, each app offers to open System Settings → Notifications. Asks, failures, and long completions then notify in every surface whose notification settings accept them, so with both running, Nerve and Tether each show it. An Ask that nobody could show is tried again when a surface becomes eligible. A notification that was already sent is not replayed.',
       },
       { type: 'h2', text: 'Ribbon gestures' },
       {
@@ -204,7 +204,7 @@ npm run build    # static → index/dist/`,
       {
         type: 'callout',
         title: 'One job per conversation',
-        text: 'Job id is {producer}:{session_id} (never append agent_id). Subagents are not separate panel rows — they only refine the main session’s current facet. Tool noise inside subagents (agent_id set) is ignored. The app also drops legacy child rows (parentJobId / role=subagent / multi-segment ids). Stop waits for input; SessionEnd removes the row. If the host skips SessionEnd on /new · /clear · fork, the next SessionStart for the same UI slot posts an ended snapshot for the previous session_id. Local snapshots carry pid so a closed terminal can be reaped automatically.',
+        text: 'Job id is {producer}:{session_id} (never append agent_id). Subagents are not separate panel rows — they only refine the main session’s current facet. Tool noise inside subagents (agent_id set) is ignored. Stop waits for input; SessionEnd removes the row. If the host skips SessionEnd on /new · /clear · fork, the next SessionStart for the same UI slot posts an ended snapshot for the previous session_id. Local snapshots carry pid so a closed terminal can be reaped automatically.',
       },
       { type: 'h2', text: 'Install' },
       {
@@ -311,7 +311,7 @@ codex plugin add nerve@nerve`,
       {
         type: 'code',
         lang: 'bash',
-        code: `python3 sources/agents/tests/test_nerve_hook.py
+        code: `python3 testing/plugin/test_nerve_hook.py
 node --test plugins/nerve/hooks/nerve.test.js
 cargo test -p nerve-hub hook`,
       },
@@ -320,11 +320,11 @@ cargo test -p nerve-hub hook`,
   {
     slug: 'machines',
     title: 'Machines & remotes',
-    lede: 'Settings → Machines manages SSH reverse tunnels so a remote’s loopback ingest reaches the Mac running Nerve.',
+    lede: 'Settings → Machines lists the Hosts in your ~/.ssh/config. Connecting one makes this Mac’s hub follow that machine’s own hub through an SSH LocalForward.',
     blocks: [
       {
         type: 'p',
-        text: 'Machines in Settings are for tunnels only. Any free-form alias in a snapshot is shown in the panel — there is no allow-list.',
+        text: 'Machines in Settings are for SSH connections only. Any free-form alias in a snapshot is shown in the panel — there is no allow-list.',
       },
       { type: 'h2', text: 'On the Mac running Nerve' },
       {
@@ -339,7 +339,7 @@ cargo test -p nerve-hub hook`,
       {
         type: 'callout',
         title: 'known_hosts & OTP / captcha clusters',
-        text: 'Host keys come from local known_hosts. For MFA/captcha: run `ssh <alias>` in Terminal first so ControlMaster is up; Connect uses `ssh -O forward` on that master when available.',
+        text: 'Host keys come from local known_hosts, and Connect runs ssh with BatchMode, so it never asks for a password or a code. For MFA/captcha clusters, give the Host a ControlMaster and ControlPath in ~/.ssh/config and run `ssh <alias>` in Terminal first: Connect’s ssh then rides that open connection.',
       },
       {
         type: 'callout',
@@ -352,7 +352,7 @@ cargo test -p nerve-hub hook`,
         items: [
           'Install the nerve marketplace plugin',
           'Run sessions as usual',
-          'Hooks POST to http://127.0.0.1:17890 — the tunnel forwards that to the host Nerve',
+          'Hooks POST to http://127.0.0.1:17890 on that machine — its own hub, which `nerve-hub ensure` starts when this Mac connects. Install nerve-hub there yourself; Nerve never copies binaries to a remote.',
         ],
       },
       { type: 'h2', text: 'A remote job in the panel' },
@@ -403,13 +403,12 @@ cargo test -p nerve-hub hook`,
 run-shell ~/src/nerve/surfaces/tmux/nerve.tmux
 
 # ~/.tmux.conf — with TPM handling the clone and updates
-set -g @plugin 'Roy-Kid/nerve'
-run-shell ~/.tmux/plugins/nerve/surfaces/tmux/nerve.tmux`,
+set -g @plugin 'Roy-Kid/nerve'`,
       },
       {
         type: 'callout',
-        title: 'Why TPM needs the second line',
-        text: 'TPM auto-sources only the *.tmux files at the root of a plugin repo. Nerve is a monorepo and the entry point lives at surfaces/tmux/nerve.tmux, so @plugin does the cloning and updating while run-shell points at the entry point. The run-shell line alone is enough if you would rather clone it yourself.',
+        title: 'What install changes',
+        text: 'TPM sources the nerve.tmux at the repository root, which hands over to surfaces/tmux/nerve.tmux. Install binds prefix+e and prefix+q and adds its hooks at index 87 of after-new-window and pane-exited, so hooks of your own stay. prefix+q closes the sidebar only while the sidebar is focused; anywhere else it is still tmux’s display-panes.',
       },
       {
         type: 'p',
@@ -493,7 +492,7 @@ run-shell ~/.tmux/plugins/nerve/surfaces/tmux/nerve.tmux`,
           ['No sidebar', 'Run prefix + e, or check nerve-tmux-surface is installed'],
           ['nerve: offline', 'Hub not reachable — it retries automatically'],
           ['nerve: no jobs', 'Hub is up but nothing is reporting'],
-          ['… is another machine — no ssh pane here', 'That job runs elsewhere and no pane here is ssh’d into it. Open an ssh session to it (or run the sidebar on that machine — the tunnel already carries the jobs both ways)'],
+          ['… is another machine — no ssh pane here', 'That job runs elsewhere and no pane here is ssh’d into it. Open an ssh session to it (or run the sidebar on that machine — its jobs already reach this Mac through Settings → Machines)'],
           ['no local pane for …', 'The job runs on this machine, but its agent is not in any tmux pane — an IDE terminal, say'],
         ],
       },
@@ -658,7 +657,7 @@ npm run watch`,
         type: 'ul',
         items: [
           'Jobs, not agents — machines are tunnels; producers report jobs.',
-          'Memory-only runtime for jobs, timelines, and pending actions.',
+          'Memory-only runtime for jobs and timelines.',
           'Fail-open hooks; fixed loopback ingest; no project env vars.',
           'Out of scope: multi-display ribbons, cloud sync, disk history, in-app agent chat, submit_input / approve from Nerve.',
         ],
@@ -668,7 +667,7 @@ npm run watch`,
   {
     slug: 'ingest',
     title: 'Ingest API',
-    lede: 'Loopback only: http://127.0.0.1:17890. The port is fixed, not a setting. Remotes reach it through SSH reverse tunnels.',
+    lede: 'Loopback only: http://127.0.0.1:17890. The port is fixed, not a setting. Another machine’s jobs arrive through its own hub, which this hub reaches over an SSH LocalForward.',
     blocks: [
       {
         type: 'p',
@@ -679,18 +678,19 @@ npm run watch`,
         items: [
           'The port is not a setting. 17890 is fixed because binding it is the single-instance lock, so producers can hard-code the address and there is no NERVE_* env to read. No surface offers a port field to change it.',
           'You do not start the hub by hand. The macOS app spawns the nerve-hub binary bundled inside it when nothing answers on the port, and attaches to the already-running hub otherwise.',
+          'Web pages are refused. Responses carry no CORS header, a Host that is not a loopback name (127.0.0.1, localhost, [::1]) gets 403, and so does an Origin that is not a loopback page. Hooks, surfaces and other hubs send neither header and are unaffected.',
         ],
       },
       { type: 'h2', text: 'Logs' },
       {
         type: 'p',
-        text: 'The hub and every surface write debug logs with standard libraries (Rust tracing, Apple Unified Logging, VS Code’s log output channel). Prompt text is never logged — only event names, producer keys, job ids, and counts.',
+        text: 'The hub and every surface write debug logs with standard libraries (Rust tracing, VS Code’s log output channel). Prompt text is never logged — only event names, producer keys, job ids, and counts. Each log keeps its last 14 daily files.',
       },
       {
         type: 'ul',
         items: [
           'nerve-hub: stderr plus a daily file at ~/Library/Logs/Nerve/nerve-hub.log.YYYY-MM-DD (Linux: ~/.local/state/nerve/logs/, Windows: %LOCALAPPDATA%\\Nerve\\Logs\\). Default filter is info. `nerve-hub serve --verbose` or `RUST_LOG=nerve_hub=debug` for every hook event and surface attach/detach.',
-          'macOS app / tmux: same log directory, nerve-macos-gpui.log / nerve-tmux.log. RUST_LOG=nerve_surface_core=debug for frame-by-frame traces.',
+          'macOS app / tmux: same log directory, nerve-macos.log / nerve-tmux.log. RUST_LOG=nerve_surface_core=debug for frame-by-frame traces.',
           'VS Code: Output panel → Nerve (log channel).',
         ],
       },
@@ -699,16 +699,15 @@ npm run watch`,
         type: 'table',
         headers: ['Method', 'Path', 'Purpose'],
         rows: [
-          ['GET', '/v1/health', 'Liveness'],
+          ['GET', '/v1/health', 'Liveness; `release` is the hub build, which `nerve-hub ensure` compares'],
           ['GET', '/v1/jobs', 'Current jobs (in memory), each with its timeline'],
-          ['POST', '/v1/refresh', 'Surface Refresh: reap dead local PIDs, expire pending, republish a frame, return the job list'],
+          ['POST', '/v1/refresh', 'Surface Refresh: reap dead local PIDs, republish a frame, return the job list'],
           ['GET', '/v1/stream', 'SSE — full frames for surfaces'],
-          ['POST', '/v1/snapshot', 'Full job snapshot(s) — requires alias'],
-          ['POST', '/v1/events', 'Incremental events — requires alias when creating jobs'],
+          ['POST', '/v1/snapshot', 'Full job snapshot(s) — envelope {alias, machineKind?, jobs?, events?}; unknown keys are a 400'],
+          ['POST', '/v1/events', 'Incremental events — same envelope, requires alias'],
           ['POST', '/v1/demo', 'Built-in demo jobs'],
           ['POST', '/v1/clear', 'Clear in-memory jobs'],
-          ['GET', '/v1/actions/pending?producerId=', 'Poll action queue'],
-          ['POST', '/v1/actions/result?producerId=', 'Report action completion'],
+          ['POST', '/v1/shutdown', 'Stop this hub; `nerve-hub ensure` asks an older release to make way'],
         ],
       },
       { type: 'h2', text: 'Snapshot body' },
@@ -767,7 +766,7 @@ npm run watch`,
         items: [
           'jobs — the authoritative full set. The first frame arrives on connect.',
           'departed — terminal states of jobs evicted since the previous frame (lifecycle ended, endedAt, outcome). A hint so surfaces do not lose the ending; jobs stays the authority.',
-          'notifications — commands targeted to one client instance and connection, each with a unique notification ID. Only the hub detects Ask/escalation, applies the 120-second window and selects capable clients under single/all. Preference is macos, tether, vscode, then tmux. That order ranks only connections that registered with notifications=true; draw-only surfaces such as the tmux sidebar never register, so they are never selected or named as the notify owner. A surface that registered with notifications=true and has not sent preferences is eligible. An undelivered Ask is tried again when a client becomes eligible. Connect and polling frames do not replay a notification that was already sent. An old protocol requires an upgrade.',
+          'notifications — commands targeted to one client instance and connection, each with a unique notification ID. Only the hub detects Ask/escalation, applies the 120-second window and picks targets. Every instance that registered with notifications=true and whose preferences accept the event receives it, so the macOS app, Tether and VS Code each show their own; draw-only surfaces such as the tmux sidebar never register and never receive one. A surface that registered with notifications=true and has not sent preferences is eligible. An undelivered Ask is tried again when a client becomes eligible. Connect and polling frames do not replay a notification that was already sent. An old protocol requires an upgrade.',
           'Reconnecting is resyncing — drop the connection and the next first frame is the full set again.',
           'Every job in a frame has the same shape as one from /v1/jobs, including the timeline the hub keeps for it: up to 40 entries, heartbeats excluded.',
           '?surface=<label>&instanceId=<unique>&notifications=true registers a notification executor; PUT /v1/clients/<instance> configures eligibility. GET /v1/frame is the polling/recovery endpoint. GET/PUT /v1/machines and connect/disconnect/discover operations are hub-owned SSH settings.',
@@ -778,18 +777,10 @@ npm run watch`,
         title: 'Resident hub lifecycle',
         text: '所有界面断开后，hub 依然常驻。nerve-hub ensure 负责单例发现、后台启动与就绪检查。订阅数只描述投递路线；任务一直留在内存里，直到 hub 重启。',
       },
-      { type: 'h2', text: 'Action protocol (producers poll themselves)' },
-      {
-        type: 'code',
-        lang: 'bash',
-        code: `curl -s 'http://127.0.0.1:17890/v1/actions/pending?producerId=my-producer'
-curl -s -X POST 'http://127.0.0.1:17890/v1/actions/result?producerId=my-producer' \\
-  -H 'Content-Type: application/json' \\
-  -d '{"id":"<pending-id>","state":"succeeded","message":"ok"}'`,
-      },
+      { type: 'h2', text: 'Actions' },
       {
         type: 'p',
-        text: 'There is no /v1/actions/invoke — the hub answers 404. Running an action (Open / Focus, Copy) is a surface capability: the hub echoes the actions a producer declares and derives none of its own.',
+        text: 'The hub has no action routes: Nerve never runs, approves or answers anything for an agent. Running an action (Open / Focus, Copy) is a surface capability: the hub echoes the actions a producer declares and derives none of its own.',
       },
       {
         type: 'p',
@@ -805,13 +796,13 @@ curl -s -X POST 'http://127.0.0.1:17890/v1/actions/result?producerId=my-producer
       {
         type: 'ul',
         items: [
-          'Jobs, timelines, and pending actions are memory-only for the nerve-hub process',
+          'Jobs and timelines are memory-only for the nerve-hub process',
           'Your last prompt per job (extensions.lastPrompt, 400 characters) travels in the same loopback snapshot and lives in hub RAM only — it dies with the job and with the hub',
           'Closing a surface leaves the hub and its runtime tasks intact; restarting the hub clears its local in-memory tasks',
           'Only UI preferences use UserDefaults. Machine identity and SSH configuration are persisted by the hub. Runtime tasks stay in memory.',
           'Every machine runs its own resident singleton hub. The local hub uses SSH LocalForward to reach the remote hub, calls remote nerve-hub ensure, and subscribes to its local-only task stream. It never installs remote binaries. Disconnect retains the snapshot and marks the origin offline; reconnect replaces it. SSH configuration and connections belong to the hub.',
           'Ingest never leaves 127.0.0.1',
-          'Remotes only via SSH reverse tunnels you configure',
+          'Remote machines only through SSH connections you turn on',
           'Hooks fail open — agents never block on Nerve',
         ],
       },
@@ -831,7 +822,7 @@ const zhPluginPage: DocPage = {
       {
         type: 'callout',
         title: '每个会话一个任务',
-        text: '任务 id 是 {producer}:{session_id}（永远不追加 agent_id）。Subagent 不会成为面板中的独立行——它们只更新主会话的 current 切面。设置了 agent_id 时，subagent 内的工具噪声会被忽略。应用还会丢弃旧的子行（parentJobId / role=subagent / 多段 id）。Stop 表示等待输入；SessionEnd 会移除该行。如果主机在 /new · /clear · fork 时跳过 SessionEnd，同一 UI slot 下一个 SessionStart 会为之前的 session_id 发送 ended 快照。本地快照会携带 pid，因此关闭的终端可以自动清理。',
+        text: '任务 id 是 {producer}:{session_id}（永远不追加 agent_id）。Subagent 不会成为面板中的独立行——它们只更新主会话的 current 切面。设置了 agent_id 时，subagent 内的工具噪声会被忽略。Stop 表示等待输入；SessionEnd 会移除该行。如果主机在 /new · /clear · fork 时跳过 SessionEnd，同一 UI slot 下一个 SessionStart 会为之前的 session_id 发送 ended 快照。本地快照会携带 pid，因此关闭的终端可以自动清理。',
       },
       { type: 'h2', text: '安装' },
       {
@@ -938,7 +929,7 @@ codex plugin add nerve@nerve`,
       {
         type: 'code',
         lang: 'bash',
-        code: `python3 sources/agents/tests/test_nerve_hook.py
+        code: `python3 testing/plugin/test_nerve_hook.py
 node --test plugins/nerve/hooks/nerve.test.js
 cargo test -p nerve-hub hook`,
       },
@@ -948,11 +939,11 @@ cargo test -p nerve-hub hook`,
 const zhMachinesPage: DocPage = {
   slug: 'machines',
   title: '机器与远程主机',
-  lede: '设置 → 机器会管理 SSH 反向隧道，让远程机器的本地回环接入能到达正在运行 Nerve 的 Mac。',
+  lede: '设置 → 机器列出你 ~/.ssh/config 里的 Host。连接其中一台后，这台 Mac 的 hub 会通过 SSH LocalForward 跟随那台机器自己的 hub。',
   blocks: [
     {
       type: 'p',
-      text: '设置中的机器只用于隧道。快照中任何自由形式的 alias 都会显示在面板中——没有允许列表。',
+      text: '设置中的机器只用于 SSH 连接。快照中任何自由形式的 alias 都会显示在面板中——没有允许列表。',
     },
     { type: 'h2', text: '在运行 Nerve 的 Mac 上' },
     {
@@ -967,7 +958,7 @@ const zhMachinesPage: DocPage = {
     {
       type: 'callout',
       title: 'known_hosts 与 OTP / 验证码集群',
-      text: '主机密钥来自本地 known_hosts。对于 MFA/验证码：先在终端中运行 `ssh <alias>` 以启动 ControlMaster；可用时，连接会在该 master 上使用 `ssh -O forward`。',
+      text: '主机密钥来自本地 known_hosts；连接时 ssh 使用 BatchMode，从不询问密码或验证码。对于 MFA/验证码集群：在 ~/.ssh/config 里给该 Host 配好 ControlMaster 和 ControlPath，并先在终端中运行 `ssh <alias>`，之后连接的 ssh 会复用这条已打开的连接。',
     },
     {
       type: 'callout',
@@ -980,7 +971,7 @@ const zhMachinesPage: DocPage = {
       items: [
         '安装 nerve 市场插件',
         '照常运行会话',
-        '钩子会 POST 到 http://127.0.0.1:17890——隧道会把请求转发到运行 Nerve 的主机',
+        '钩子会 POST 到那台机器上的 http://127.0.0.1:17890——也就是它自己的 hub，这台 Mac 连接时由 `nerve-hub ensure` 启动。nerve-hub 需要你自己在那台机器上安装；Nerve 从不向远程复制程序。',
       ],
     },
     { type: 'h2', text: '面板里的远程任务' },
@@ -1032,13 +1023,12 @@ const zhTmuxPage: DocPage = {
 run-shell ~/src/nerve/surfaces/tmux/nerve.tmux
 
 # ~/.tmux.conf — with TPM handling the clone and updates
-set -g @plugin 'Roy-Kid/nerve'
-run-shell ~/.tmux/plugins/nerve/surfaces/tmux/nerve.tmux`,
+set -g @plugin 'Roy-Kid/nerve'`,
     },
     {
       type: 'callout',
-      title: '为什么 TPM 需要第二行',
-      text: 'TPM 只会自动 source 插件仓库根目录下的 *.tmux 文件。Nerve 是 monorepo，入口点位于 surfaces/tmux/nerve.tmux，因此 @plugin 负责 clone 和更新，run-shell 则指向入口点。如果你愿意自己 clone，只有 run-shell 那一行就够了。',
+      title: 'install 会改动什么',
+      text: 'TPM 会 source 仓库根目录的 nerve.tmux，它再转交给 surfaces/tmux/nerve.tmux。install 绑定 prefix+e 和 prefix+q，并把 hook 加在 after-new-window 和 pane-exited 的第 87 号位置，你自己的 hook 不受影响。prefix+q 只在侧边栏获得焦点时关闭侧边栏；在其他地方仍然是 tmux 自带的 display-panes。',
     },
     {
       type: 'p',
@@ -1286,7 +1276,7 @@ const zhStatusPage: DocPage = {
       type: 'ul',
       items: [
         '对象是任务，不是 agent——机器是隧道；producer 报告任务。',
-        '任务、时间线和 pending actions 的运行时数据只存在内存中。',
+        '任务和时间线的运行时数据只存在内存中。',
         '钩子失败开放；固定本地回环接入；没有项目 env vars。',
         '范围外：多显示器状态条、云同步、磁盘历史、应用内 agent chat、从 Nerve 执行 submit_input / approve。',
       ],
@@ -1297,7 +1287,7 @@ const zhStatusPage: DocPage = {
 const zhIngestPage: DocPage = {
   slug: 'ingest',
   title: '接入 API',
-  lede: '仅本地回环：http://127.0.0.1:17890。端口是固定的，不是设置项。远程机器通过 SSH 反向隧道访问它。',
+  lede: '仅本地回环：http://127.0.0.1:17890。端口是固定的，不是设置项。其他机器的任务来自它们自己的 hub，本机 hub 通过 SSH LocalForward 连接过去。',
   blocks: [
     {
       type: 'p',
@@ -1308,18 +1298,19 @@ const zhIngestPage: DocPage = {
       items: [
         '端口不是设置项。17890 是固定的，因为绑定它本身就是单实例锁；因此 producer 可以硬编码该地址，也没有要读取的 NERVE_* env。任何 surface 都不提供可修改的端口字段。',
         '你不需要手动启动 hub。当端口没有响应时，macOS 应用会启动其中捆绑的 nerve-hub binary；否则就连接已运行的 hub。',
+        '拒绝网页访问。响应不带 CORS 头；Host 不是本地回环名称（127.0.0.1、localhost、[::1]）的请求返回 403，Origin 不是本地回环页面的请求也返回 403。钩子、surface 和其他 hub 都不发送这两个头，不受影响。',
       ],
     },
     { type: 'h2', text: '日志' },
     {
       type: 'p',
-      text: 'hub 和每个 surface 用主流日志库写调试日志（Rust tracing、Apple Unified Logging、VS Code 的 log output channel）。不会记录 prompt 正文，只记事件名、producer、job id 和计数。',
+      text: 'hub 和每个 surface 用主流日志库写调试日志（Rust tracing、VS Code 的 log output channel）。不会记录 prompt 正文，只记事件名、producer、job id 和计数。每类日志保留最近 14 个按天的文件。',
     },
     {
       type: 'ul',
       items: [
         'nerve-hub：stderr，外加每日文件 ~/Library/Logs/Nerve/nerve-hub.log.YYYY-MM-DD（Linux：~/.local/state/nerve/logs/，Windows：%LOCALAPPDATA%\\Nerve\\Logs\\）。默认 info。`nerve-hub serve --verbose` 或 `RUST_LOG=nerve_hub=debug` 可看到每条 hook 和 surface 的 attach/detach。',
-        'macOS 应用 / tmux：同一日志目录下的 nerve-macos-gpui.log / nerve-tmux.log。`RUST_LOG=nerve_surface_core=debug` 可看到每一帧。',
+        'macOS 应用 / tmux：同一日志目录下的 nerve-macos.log / nerve-tmux.log。`RUST_LOG=nerve_surface_core=debug` 可看到每一帧。',
         'VS Code：Output 面板 → Nerve（log channel）。',
       ],
     },
@@ -1328,16 +1319,15 @@ const zhIngestPage: DocPage = {
       type: 'table',
       headers: ['Method', 'Path', '用途'],
       rows: [
-        ['GET', '/v1/health', '存活检查'],
+        ['GET', '/v1/health', '存活检查；`release` 是 hub 的版本，`nerve-hub ensure` 用它比较新旧'],
         ['GET', '/v1/jobs', '当前任务（内存中），每个任务都带有时间线'],
-        ['POST', '/v1/refresh', 'Surface 刷新：回收已死的本机 PID、过期 pending、重发一帧，返回任务列表'],
+        ['POST', '/v1/refresh', 'Surface 刷新：回收已死的本机 PID、重发一帧，返回任务列表'],
         ['GET', '/v1/stream', 'SSE——向 surface 发送完整 frame'],
-        ['POST', '/v1/snapshot', '完整任务快照——需要 alias'],
-        ['POST', '/v1/events', '增量事件——创建任务时需要 alias'],
+        ['POST', '/v1/snapshot', '完整任务快照——envelope {alias, machineKind?, jobs?, events?}；未知字段返回 400'],
+        ['POST', '/v1/events', '增量事件——同一 envelope，需要 alias'],
         ['POST', '/v1/demo', '内置演示任务'],
         ['POST', '/v1/clear', '清除内存中的任务'],
-        ['GET', '/v1/actions/pending?producerId=', '轮询 action queue'],
-        ['POST', '/v1/actions/result?producerId=', '报告 action 完成'],
+        ['POST', '/v1/shutdown', '停止这个 hub；`nerve-hub ensure` 用它让旧版本让位'],
       ],
     },
     { type: 'h2', text: '快照请求体' },
@@ -1396,7 +1386,7 @@ const zhIngestPage: DocPage = {
       items: [
         'jobs——权威的完整集合。连接时会收到第一个 frame。',
         'departed——自上一个 frame 以来已移除任务的终止状态（lifecycle ended、endedAt、outcome）。它是一个提示，让 surface 不会丢失结尾；jobs 仍是权威来源。',
-        'notifications——带唯一通知 ID、目标客户端实例和连接的执行指令。Ask、级别升级、120 秒去重、single/all 与目标选择全部在 hub；优先顺序是 macos、tether、vscode、tmux。该顺序只对以 notifications=true 注册的连接排序；tmux 侧栏等只负责显示的 surface 不注册，因此既不会被选中，也不会显示为通知 owner。带 notifications=true 且尚未提交偏好的 surface 可以接收。无人能展示的 Ask 会在有客户端可接收时再试一次。已经发出的通知不会在重连或轮询时重放；旧协议必须升级。',
+        'notifications——带唯一通知 ID、目标客户端实例和连接的执行指令。Ask、级别升级、120 秒去重与目标选择全部在 hub。每个以 notifications=true 注册、且偏好接受该事件的实例都会收到，macOS 应用、Tether 与 VS Code 各自显示；tmux 侧栏等只负责显示的 surface 不注册，因此不会收到。带 notifications=true 且尚未提交偏好的 surface 可以接收。无人能展示的 Ask 会在有客户端可接收时再试一次。已经发出的通知不会在重连或轮询时重放；旧协议必须升级。',
         '重新连接就是重新同步——断开连接后，下一个第一 frame 仍然是完整集合。',
         'frame 中的每个任务都与 /v1/jobs 返回的任务形状相同，包括 hub 为它保存的时间线：最多 40 个条目，不包含 heartbeat。',
           '?surface=<label>&instanceId=<unique>&notifications=true registers a notification executor; PUT /v1/clients/<instance> configures eligibility. GET /v1/frame is the polling/recovery endpoint. GET/PUT /v1/machines and connect/disconnect/discover operations are hub-owned SSH settings.',
@@ -1407,18 +1397,10 @@ const zhIngestPage: DocPage = {
       title: '常驻 hub 的生命周期',
       text: '所有界面断开后，hub 依然常驻。nerve-hub ensure 负责单例发现、后台启动与就绪检查。订阅数只描述投递路线；任务一直留在内存里，直到 hub 重启。',
     },
-    { type: 'h2', text: 'Action 协议（producer 自行轮询）' },
-    {
-      type: 'code',
-      lang: 'bash',
-      code: `curl -s 'http://127.0.0.1:17890/v1/actions/pending?producerId=my-producer'
-curl -s -X POST 'http://127.0.0.1:17890/v1/actions/result?producerId=my-producer' \\
-  -H 'Content-Type: application/json' \\
-  -d '{"id":"<pending-id>","state":"succeeded","message":"ok"}'`,
-    },
+    { type: 'h2', text: 'Actions' },
     {
       type: 'p',
-      text: '不存在 /v1/actions/invoke——hub 会回答 404。执行 action（Open / Focus、Copy）是 surface capability：hub 统一提供展示操作；surface 只执行 Open / Focus、Copy 等导航操作。',
+      text: 'hub 没有 action 路由：Nerve 从不替 agent 执行、批准或回答任何事。执行 action（Open / Focus、Copy）是 surface capability：hub 统一提供展示操作；surface 只执行 Open / Focus、Copy 等导航操作。',
     },
     {
       type: 'p',
@@ -1435,13 +1417,13 @@ const zhPrivacyPage: DocPage = {
     {
       type: 'ul',
       items: [
-        '任务、时间线和 pending actions 只存在于 nerve-hub 进程内存中',
+        '任务和时间线只存在于 nerve-hub 进程内存中',
         '每个任务的最后一条 prompt（extensions.lastPrompt，400 个字符）会在同一个本地回环快照中传输，且只存在于 hub RAM——它会随任务和 hub 一起消失',
         '关闭 Nerve 界面保留 hub 与任务；重启 hub 才会清除本机内存状态',
         '只有 UI 偏好保存在 UserDefaults；机器身份与 SSH 配置由 hub 持久化，任务仅存于内存',
         '每台机器运行自己的常驻单例 hub。本机 hub 通过 SSH LocalForward 连接远程 hub，先运行远程 nerve-hub ensure，再订阅仅本机任务的协议流；不会自动安装远程程序。断线保留快照并显示离线，重连全量替换。SSH 配置与连接由 hub 管理。',
         '接入永远不会离开 127.0.0.1',
-        '远程主机只通过你配置的 SSH 反向隧道连接',
+        '远程主机只通过你打开的 SSH 连接',
         '钩子失败开放——agent 永远不会因 Nerve 而阻塞',
       ],
     },
@@ -1461,7 +1443,7 @@ const zhDocPages: DocPage[] = [
       { type: 'h2', text: 'macOS 上的 Tether 插件' },
       {
         type: 'p',
-        text: '在 Tether 的 Settings → Extensions → Install 中选择本仓库的 surfaces/tether 目录，即可动态安装 Nerve 的任务面板和常驻底部状态条。允许网络权限后，插件只读取固定的本机 hub SSE 地址。nerve-hub 需要单独运行；Web 插件不会安装或启动原生程序。启停和卸载都在 Extensions 中完成。',
+        text: '在 Tether 的 Settings → Extensions → Install 中选择本仓库的 surfaces/tether 目录，即可动态安装 Nerve：状态栏上一条常驻灯带，点击后在它正上方弹出任务列表。列表由 Tether 自己绘制，样式与 Tether 其余界面一致。允许网络权限后，插件只读取固定的本机 hub SSE 地址。nerve-hub 需要单独运行；Web 插件不会安装或启动原生程序。启停和卸载都在 Extensions 中完成。',
       },
       {
         type: 'p',
@@ -1473,7 +1455,7 @@ const zhDocPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: 'Nerve 和 Tether 第一次启动时会请求通知权限。如果已经拒绝，各自会提示打开系统设置 → 通知。之后 Ask、失败和长时间完成由被选中的一端提醒。菜单栏应用在已连接且允许通知时优先，因此两边不会同时打断。当时没有接收方的 Ask，会在有 surface 可以接收时再试一次。已经发出的通知不会重放。',
+        text: 'Nerve 和 Tether 第一次启动时会请求通知权限。如果已经拒绝，各自会提示打开系统设置 → 通知。之后 Ask、失败和长时间完成会在每个通知设置接受它的 surface 上提醒，两者都开着时 Nerve 和 Tether 各自显示。当时没有接收方的 Ask，会在有 surface 可以接收时再试一次。已经发出的通知不会重放。',
       },
       { type: 'h2', text: '系统要求' },
       {

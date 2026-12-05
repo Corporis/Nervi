@@ -4,7 +4,7 @@ use crate::frame::JobView;
 /// Derived display status.
 ///
 /// Variants are declared in priority order, so the derived `Ord` *is* the
-/// priority (`CoreTypes.swift:244-267`):
+/// priority:
 /// problem > attention > waiting > running > monitor > success > inactive.
 ///
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -30,7 +30,7 @@ impl StatusClass {
         Self::Inactive,
     ];
 
-    /// Lower-case spelling, equal to Swift's `Status.rawValue`.
+    /// Lower-case spelling, equal to the hub's `display.status`.
     pub fn label(self) -> &'static str {
         match self {
             Self::Problem => "problem",
@@ -43,10 +43,10 @@ impl StatusClass {
         }
     }
 
-    /// Words a person reads. Same table as macOS `Status.title`.
+    /// Words a person reads.
     ///
-    /// `label` stays the wire id. A section heading uses this, so Windows does
-    /// not title a bucket `ATTENTION`.
+    /// `label` stays the wire id. A section heading uses this, so no surface
+    /// titles a bucket `ATTENTION`.
     pub fn title(self) -> &'static str {
         match self {
             Self::Problem => "Problem",
@@ -71,12 +71,11 @@ impl StatusClass {
         matches!(self, Self::Attention)
     }
 
-    /// The one derivation, ported line for line from `Subject.swift:38-100`.
+    /// The class the hub decided for this job (`extensions.hub.status`).
     ///
-    /// The `:NN` comments are that file's line numbers. The three helpers below
-    /// are its three `switch`/branch groups — the same grouping `tests/status.rs`
-    /// pins section by section — and each answers `None` for exactly the cases
-    /// Swift falls through on.
+    /// A surface never derives status itself: the one derivation is `display`
+    /// in `crates/nerve-hub/src/projection.rs`, which `tests/status.rs` pins
+    /// branch by branch. A spelling this build does not know is Inactive.
     pub fn of(job: &JobView) -> Self {
         match job.extensions.hub.status.as_str() {
             "problem" => Self::Problem,

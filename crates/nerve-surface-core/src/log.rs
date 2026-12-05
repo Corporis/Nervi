@@ -13,6 +13,14 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, fmt};
 
+/// How many daily files a component keeps; older ones are deleted.
+const KEEP_DAYS: usize = 14;
+
+/// Where every Nerve log file on this machine is written.
+pub fn dir() -> std::path::PathBuf {
+    nerve_platform::logs::dir()
+}
+
 /// Install the global subscriber.
 ///
 /// `component` names the file (`nerve-tmux.log`); `target` is the calling
@@ -25,14 +33,23 @@ pub fn init(component: &str, target: &str) {
     let stderr = fmt::layer().with_writer(std::io::stderr).with_target(true);
 
     let directory = nerve_platform::logs::dir();
-    let file_layer = std::fs::create_dir_all(&directory).map(|()| {
-        let file = tracing_appender::rolling::daily(&directory, format!("{component}.log"));
-        fmt::layer()
-            .with_writer(file)
-            .with_ansi(false)
-            .with_target(true)
-    });
-    let file_error = file_layer.as_ref().err().map(ToString::to_string);
+    let file_layer = std::fs::create_dir_all(&directory)
+        .map_err(|error| error.to_string())
+        .and_then(|()| {
+            tracing_appender::rolling::Builder::new()
+                .rotation(tracing_appender::rolling::Rotation::DAILY)
+                .filename_prefix(format!("{component}.log"))
+                .max_log_files(KEEP_DAYS)
+                .build(&directory)
+                .map_err(|error| error.to_string())
+        })
+        .map(|file| {
+            fmt::layer()
+                .with_writer(file)
+                .with_ansi(false)
+                .with_target(true)
+        });
+    let file_error = file_layer.as_ref().err().cloned();
 
     if let Err(error) = tracing_subscriber::registry()
         .with(filter)

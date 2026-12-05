@@ -35,7 +35,7 @@ fn every_field_reaches_the_hub_under_its_wire_name() {
         dnd_start: 1320,
         dnd_end: 480,
         utc_offset_minutes: -300,
-        muted_sources: vec!["codex".into()],
+        muted_producers: vec!["codex".into()],
         muted_projects: vec!["/work/demo".into()],
         ..NotificationPreferences::default()
     }
@@ -49,7 +49,7 @@ fn every_field_reaches_the_hub_under_its_wire_name() {
     assert_eq!(read.floor, 4);
     assert_eq!((read.dnd_start, read.dnd_end), (1320, 480));
     assert_eq!(read.utc_offset_minutes, -300);
-    assert_eq!(read.muted_sources, ["codex"]);
+    assert_eq!(read.muted_producers, ["codex"]);
     assert_eq!(read.muted_projects, ["/work/demo"]);
 }
 

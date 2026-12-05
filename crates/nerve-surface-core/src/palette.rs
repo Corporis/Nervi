@@ -5,10 +5,9 @@
 //! rather than a status. Seven is the ceiling. Waiting uses neutral gray; orange is reserved for human attention.
 //!
 //! This is the source every surface renders from: the tmux sidebar maps it to
-//! ANSI-256 (`nerve_tmux_surface::colors`), the macOS app to `NSColor`
-//! (`SettingsStore.swift`), a tray to an RGBA pixel. Those were three
-//! hand-synced copies of the same six hex values; this is the one they agree
-//! with.
+//! ANSI-256 (`nerve_tmux_surface::colors`), the macOS app to GPUI colours
+//! (`nerve_macos_surface::preferences`). They were once hand-synced copies of
+//! the same six hex values; this is the one they agree with.
 
 use crate::status::StatusClass;
 
@@ -25,7 +24,7 @@ impl Rgb {
         Self { r, g, b }
     }
 
-    /// `#RRGGBB`, the spelling the site and the Swift comments use.
+    /// `#RRGGBB`, the spelling the site uses.
     pub fn hex(self) -> String {
         format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
     }

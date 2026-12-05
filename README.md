@@ -35,7 +35,7 @@ Agent-facing layout: [`CLAUDE.md`](./CLAUDE.md) · [`AGENTS.md`](./AGENTS.md).
 ```bash
 python3 scripts/check.py                         # every check a commit and CI run on this host
 ./scripts/nerve.sh --help                        # dev launcher (explicit flags)
-./scripts/nerve.sh --run                         # build + open the macOS app (GPUI)
+./scripts/nerve.sh --run                         # build + open Nerve.app (macOS menu bar)
 ./scripts/nerve.sh --demo                        # sample jobs (hub must be up)
 ```
 
@@ -47,14 +47,18 @@ CLAUDE.md / AGENTS.md   Agent harness (router)
 plugins/nerve/          Marketplace hooks (Claude Node, Codex Python, Grok HTTP)
 crates/                 Rust: nerve-hub (daemon, POST /v1/hook mapper), nerve-surface-core,
                         nerve-platform, nerve-tmux-surface,
-                        nerve-macos-surface (macOS menu-bar app, GPUI)
-surfaces/tether/        Tether native plugin
+                        nerve-macos-surface (Nerve.app, the macOS menu-bar app)
+surfaces/tether/        Tether web plugin
 surfaces/tmux/          tmux plugin surface (TPM entry)
 testing/tether/         Tether model tests
 vsc-ext/                VS Code / Cursor surface (status bar + Activity Bar)
 index/                  Marketing site + /docs SPA
 fixtures/ · scripts/ · assets/
 ```
+
+## Project
+
+[CHANGELOG](./CHANGELOG.md) · [CONTRIBUTING](./CONTRIBUTING.md) (including how to release) · [SECURITY](./SECURITY.md)
 
 ## License
 

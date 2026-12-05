@@ -28,9 +28,8 @@ pub(crate) struct Ribbon {
     prefs: Preferences,
     runs: Vec<Run>,
     total: usize,
-    /// Only to repaint when the hub comes and goes: the app stills the
-    /// ribbon's motion while it is away. Swift does not fade a retained
-    /// ribbon, so neither does this one.
+    /// Only to repaint when the hub comes and goes. A ribbon retained from a
+    /// lost hub is not faded.
     offline: bool,
     from_width: f32,
     changed: Instant,
@@ -210,7 +209,7 @@ impl Ribbon {
 /// The jobs the ribbon paints, left to right, as indices into `jobs`: the
 /// panel's roots in its order under the active grouping, then — when
 /// Settings paints members too — the problem and attention members, in hub
-/// order (Swift `SubjectStore.ribbonSegments`).
+/// order.
 fn painted(jobs: &[JobView], prefs: &Preferences) -> Vec<usize> {
     let roots = sections(jobs, prefs.panel_group_mode, OffsetDateTime::now_utc())
         .into_iter()

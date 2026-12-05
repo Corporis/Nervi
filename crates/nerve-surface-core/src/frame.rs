@@ -14,11 +14,9 @@ use serde::{Deserialize, Deserializer};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 
-use crate::notify::NotifyLease;
-
 /// Declare a wire enum that survives values it has never heard of.
 ///
-/// Ported from `crates/nerve-hub/src/model/facet.rs`: input is trimmed and
+/// The same rule as `crates/nerve-hub/src/model/facet.rs`: input is trimmed and
 /// lower-cased, and an unrecognised spelling degrades to `fallback` instead of
 /// failing the frame. The variant marked `#[default]` is what an absent field
 /// means.
@@ -92,9 +90,9 @@ lenient_enum! {
 lenient_enum! {
     /// How badly the job wants a human back in the agent UI.
     ///
-    /// Ordered, ascending, in the order declared here (`CoreTypes.swift:29-41`):
-    /// the derivation compares with `>=` (`Subject.swift:43`, `:56`), so the
-    /// ordering is contract, not convenience.
+    /// Ordered, ascending, in the order declared here: the hub's status
+    /// derivation (`crates/nerve-hub/src/projection.rs`) compares levels with
+    /// `>=`, so the ordering is contract, not convenience.
     #[derive(PartialOrd, Ord)]
     AttentionLevel, fallback = None {
         #[default]
@@ -241,9 +239,6 @@ pub struct JobExtensions {
     /// Group this member belongs to.
     #[serde(default)]
     pub group_id: Option<String>,
-    /// Legacy parent id. Surfaces treat it as [`Self::group_id`] when that is absent.
-    #[serde(default)]
-    pub parent_job_id: Option<String>,
     /// `false` keeps the row off the ribbon.
     #[serde(default)]
     pub paint_ribbon: Option<bool>,
@@ -303,7 +298,7 @@ pub struct TimelineEntry {
     pub kind: String,
     #[serde(default)]
     pub title: String,
-    #[serde(default, alias = "timestamp")]
+    #[serde(default, rename = "timestamp")]
     pub at: Option<WireTime>,
 }
 
@@ -384,8 +379,7 @@ impl JobView {
 /// One frame from `GET /v1/stream`.
 ///
 /// `jobs` is the authority; `departed` is a removal hint kept apart so no
-/// caller can count it by accident. `notify` is the interrupt lease — absent
-/// on an older hub, which decodes as "everyone may fire".
+/// caller can count it by accident.
 #[derive(Debug, Deserialize)]
 pub struct Frame {
     #[serde(default)]
@@ -398,8 +392,6 @@ pub struct Frame {
     pub summary: HubSummary,
     #[serde(default)]
     pub departed: Vec<JobView>,
-    #[serde(default)]
-    pub notify: NotifyLease,
     #[serde(default)]
     pub notifications: Vec<HubNotification>,
     #[serde(default, rename = "protocolVersion")]
@@ -415,15 +407,11 @@ impl Frame {
     pub fn decode(raw: &str) -> Result<Self, FrameError> {
         let value: serde_json::Value = serde_json::from_str(raw).map_err(FrameError::new)?;
         if value.get("protocolVersion").and_then(|v| v.as_u64()) != Some(2) {
-            return Err(FrameError {
-                message: "Upgrade Nerve hub: protocol version 2 required".into(),
-            });
+            return Err(FrameError::incompatible());
         }
         let frame: Self = serde_json::from_value(value).map_err(FrameError::new)?;
         if frame.protocol_version != 2 {
-            return Err(FrameError {
-                message: "Upgrade Nerve hub: protocol version 2 required".into(),
-            });
+            return Err(FrameError::incompatible());
         }
         Ok(frame)
     }
@@ -439,6 +427,7 @@ impl Frame {
         }) {
             return Err(FrameError {
                 message: "Upgrade Nerve hub: authoritative task projection required".into(),
+                incompatible: true,
             });
         }
         serde_json::from_value(value).map_err(FrameError::new)
@@ -449,13 +438,27 @@ impl Frame {
 #[derive(Debug)]
 pub struct FrameError {
     message: String,
+    incompatible: bool,
 }
 
 impl FrameError {
     fn new(error: serde_json::Error) -> Self {
         Self {
             message: error.to_string(),
+            incompatible: false,
         }
+    }
+
+    fn incompatible() -> Self {
+        Self {
+            message: "Upgrade Nerve hub: protocol version 2 required".into(),
+            incompatible: true,
+        }
+    }
+
+    /// The hub speaks another protocol version: it needs an upgrade, not a retry.
+    pub fn is_incompatible(&self) -> bool {
+        self.incompatible
     }
 }
 
@@ -488,6 +491,17 @@ pub struct HubDisplay {
     pub activity: String,
     #[serde(default)]
     pub order: usize,
+    /// Whether the job's machine is reachable: `Some(false)` for the
+    /// retained rows of a remote machine whose connection dropped.
+    #[serde(default)]
+    pub source_online: Option<bool>,
+}
+
+impl HubDisplay {
+    /// The job's machine dropped off; what is shown is its last status.
+    pub fn source_offline(&self) -> bool {
+        self.source_online == Some(false)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

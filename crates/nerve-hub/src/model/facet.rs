@@ -1,7 +1,6 @@
 //! Structured facets — the only things a status may be derived from.
 //!
-//! Ported field for field from the former Swift app's `CoreTypes.swift`. Display
-//! derivation (`Job.status`, ribbon colours) is deliberately **not** here: the
+//! Display derivation (`Job.status`, ribbon colours) is deliberately **not** here: the
 //! hub stores facets, surfaces paint them.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -12,7 +11,7 @@ use super::time::WireTime;
 ///
 /// Producers spell facets freely and hooks must never be blocked by a typo, so
 /// decoding lower-cases the input and degrades to `fallback` instead of failing
-/// the envelope (`CoreTypes.swift:14`). The variant marked `#[default]` is what
+/// the envelope. The variant marked `#[default]` is what
 /// a job assumes when the field is absent altogether.
 macro_rules! lenient_enum {
     (
@@ -69,7 +68,7 @@ lenient_enum! {
     Lifecycle, fallback = Unknown {
         Created => "created",
         Pending => "pending",
-        /// A report that omits its stage is a report about open work (`Job.make`).
+        /// A report that omits its stage is a report about open work.
         #[default]
         Active => "active",
         Suspended => "suspended",
@@ -210,7 +209,7 @@ pub struct ContextInfo {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocationInfo {
-    // Swift spells this property `openURL`; camelCase would give `openUrl`.
+    // The wire spells this property `openURL`; camelCase would give `openUrl`.
     #[serde(rename = "openURL", default, skip_serializing_if = "Option::is_none")]
     pub open_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,8 +218,8 @@ pub struct LocationInfo {
     pub log_path: Option<String>,
 }
 
-/// Lifecycle of one declared action. Unknown spellings are rejected here (as in
-/// Swift) because an action state is a control value, not free-form telemetry.
+/// Lifecycle of one declared action. Unknown spellings are rejected because an
+/// action state is a control value, not free-form telemetry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ActionState {
@@ -230,25 +229,6 @@ pub enum ActionState {
     Failed,
     Expired,
     Unsupported,
-}
-
-impl ActionState {
-    pub fn wire(self) -> &'static str {
-        match self {
-            Self::Available => "available",
-            Self::Pending => "pending",
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Expired => "expired",
-            Self::Unsupported => "unsupported",
-        }
-    }
-
-    /// Whether a producer may report this as the end of a pending request
-    /// (`SubjectStore.swift:979`).
-    pub fn is_completion(self) -> bool {
-        matches!(self, Self::Succeeded | Self::Failed | Self::Expired)
-    }
 }
 
 /// An action a producer declares on a job. The hub echoes these verbatim —

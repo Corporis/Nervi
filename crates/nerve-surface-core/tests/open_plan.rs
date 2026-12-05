@@ -138,10 +138,31 @@ fn a_local_job_lands_on_its_terminal_tab_first() {
         json!({ "openURL": "file:///Users/me/nerve" }),
     );
     let landing = landing(&row, MAC);
-    assert_eq!(landing.terminal.as_deref(), Some("/dev/ttys004"));
+    assert_eq!(
+        landing.terminal.as_ref().map(|tab| tab.device.as_str()),
+        Some("/dev/ttys004")
+    );
     assert_eq!(landing.ssh, None);
     assert_eq!(landing.fallback, OpenPlan::Reveal("/Users/me/nerve".into()));
     assert_eq!(landing.title(), "Show terminal");
+}
+
+/// A terminal that knows its tabs by folder gets the job's workspace too.
+#[test]
+fn the_terminal_tab_carries_the_workspace_it_started_in() {
+    let row = job(json!({
+        "id": "j",
+        "context": { "workspace": " /Users/me/nerve " },
+        "extensions": { "terminal": { "host": "studio", "terminal": "/dev/ttys004" } }
+    }));
+    let tab = landing(&row, MAC).terminal.unwrap();
+    assert_eq!(tab.workspace.as_deref(), Some("/Users/me/nerve"));
+    let relative = job(json!({
+        "id": "j",
+        "context": { "workspace": "nerve" },
+        "extensions": { "terminal": { "host": "studio", "terminal": "/dev/ttys004" } }
+    }));
+    assert_eq!(landing(&relative, MAC).terminal.unwrap().workspace, None);
 }
 
 /// The device is interpolated into a script, so only a bare tty path passes.
@@ -164,7 +185,10 @@ fn anything_but_a_bare_tty_path_is_not_a_terminal() {
         json!({ "terminal": { "host": "box", "terminal": "/dev/pts/3" } }),
         json!({}),
     );
-    assert_eq!(landing(&pts, MAC).terminal.as_deref(), Some("/dev/pts/3"));
+    assert_eq!(
+        landing(&pts, MAC).terminal.map(|tab| tab.device).as_deref(),
+        Some("/dev/pts/3")
+    );
 }
 
 #[test]

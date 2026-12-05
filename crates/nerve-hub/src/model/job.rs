@@ -1,7 +1,7 @@
 //! The unit of work the whole product is about: one job per conversation.
 //!
-//! Wire shape and identity rules ported from the former Swift app's `Subject.swift`.
-//! The derived display `status` is **not** ported — it belongs to surfaces.
+//! Wire shape and identity rules. The derived display `status` is **not** here —
+//! it belongs to surfaces.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -31,7 +31,7 @@ pub struct Job {
     pub kind: String,
     #[serde(default)]
     pub name: String,
-    /// Machine alias. Empty means "fill in this machine" (`SubjectStore.swift:414`).
+    /// Machine alias. Empty means "fill in this machine".
     #[serde(default)]
     pub alias: String,
 
@@ -90,52 +90,10 @@ impl Job {
         (!role.is_empty()).then_some(role)
     }
 
-    /// Legacy agent subagent / noise rows that must not accumulate in the store
-    /// (`Subject.swift:127`).
-    ///
-    /// An explicit `role=group|member|job` (molq rollups) is never noise, even
-    /// with a multi-segment id or `paintRibbon=false`.
-    pub fn is_legacy_child_noise(&self) -> bool {
-        if let Some(role) = self.extension_role() {
-            if role == "subagent" {
-                return true;
-            }
-            if matches!(role.as_str(), "group" | "member" | "job") {
-                return false;
-            }
-        }
-        if self.extensions.contains_key("parentJobId") {
-            return true;
-        }
-        if self.extensions.get("paintRibbon") == Some(&Value::Bool(false)) {
-            return true;
-        }
-        // `{producer}:{session}` carries one `:`; legacy children carry two or more.
-        self.id.matches(':').count() >= 2
-    }
-
-    /// Whether this row belongs in the in-memory job map.
-    pub fn is_conversation_job(&self) -> bool {
-        !self.is_legacy_child_noise()
-    }
-
-    /// Whether this row is a leftover child of `parent_id` (`SubjectStore.swift:730`).
-    pub fn has_legacy_parent(&self, parent_id: &str) -> bool {
-        if let Some(Value::String(parent)) = self.extensions.get("parentJobId")
-            && parent == parent_id
-        {
-            return true;
-        }
-        // Legacy id shape: `{parentId}:{agentId}`.
-        self.id
-            .strip_prefix(parent_id)
-            .is_some_and(|rest| rest.starts_with(':'))
-    }
-
     /// Producer process id from `extensions.pid`, as number or string.
     ///
     /// `pid <= 1` is never a producer (0 is "no process", 1 is init), so it is
-    /// dropped here rather than probed (`SubjectStore.swift:668`).
+    /// dropped here rather than probed.
     pub fn producer_pid(&self) -> Option<i32> {
         let pid = match self.extensions.get("pid")? {
             Value::Number(number) => number

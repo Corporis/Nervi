@@ -29,39 +29,23 @@
 //! * Handlers return `(StatusCode, Json<_>)`: no input may panic, and nothing
 //!   may answer 5xx.
 //!
-//! Response bodies are asserted against the literals of the Swift ingest
-//! server the hub replaced (`IngestServer.swift`, since removed) **as parsed
-//! JSON**, not as bytes: Swift emitted hand-written string literals while `serde_json` sorts object
-//! keys, and key order was never part of the contract.
+//! Response bodies are asserted against the contract's literals **as parsed
+//! JSON**, not as bytes: `serde_json` sorts object keys, and key order was
+//! never part of the contract.
 //!
 //! ─────────────────────────────────────────────────────────────────────────
-//! FIDELITY QUIRKS THIS FILE PINS (read before "fixing" a failing assert)
+//! INGEST RULES THIS FILE PINS
 //! ─────────────────────────────────────────────────────────────────────────
 //!
-//! 1. **The all-optional envelope swallows single objects.**
-//!    `decodeEnvelope` and `decodeSnapshot` (`:309`)
-//!    try `IngestEnvelope` *first*, and every field of it is optional, so a
-//!    single event object or a single job object decodes as an envelope with no
-//!    `jobs` and no `events` — the payload is silently dropped and the answer is
-//!    `{"applied":0}`, never `1`. If that object carries an `alias` key (both
-//!    `NerveEvent` and `Job` have one) it even passes the alias guard.
-//!
-//! 2. **The alias guard runs before the payload is looked at.**
-//!    `validateAndNormalize` (`:263`) is called at `:202` / `:211`, before
-//!    `store.apply(envelope:)`, and it consults `envelope.alias` and
-//!    `envelope.jobs` **only** — never `envelope.events`. Consequences:
-//!    * a bare event array (no place to put an alias) → 400 `alias required`,
-//!      even though the *shape* decoded fine;
-//!    * an empty `{}` body → 400 `alias required`, not `{"applied":0}`.
-//!
-//!    Acceptance A2's "three shapes all 200" and "empty body → 200" therefore
-//!    hold only for bodies that carry an alias; the tests below encode the
-//!    Swift behaviour and say so at each site.
-//!
-//! 3. **Events do not inherit the envelope alias.** `apply(envelope:)`
-//!    (`SubjectStore.swift:406`) pushes the envelope alias into `jobs` only; an
-//!    event that creates a job resolves `event.alias ?? LocalMachine.alias`
-//!    (`:432`). Envelope-level normalisation first, machine alias last.
+//! 1. **One envelope.** `/v1/snapshot` and `/v1/events` take
+//!    `{alias, machineKind?, jobs?, events?}` and refuse unknown keys, so a
+//!    bare job, event or array is a 400 rather than a silent no-op.
+//! 2. **Alias first.** The alias guard runs before the payload is applied: the
+//!    envelope alias, else the first job's, else 400 `alias required` — an
+//!    empty `{}` body included.
+//! 3. **The envelope alias names every row.** Jobs and events whose own alias
+//!    is empty take the envelope's; the machine alias is the store's last
+//!    resort for anything still empty.
 //!
 //! Determinism: fake clock, fake `PidProbe`, injected machine alias, hard-coded
 //! goldens. No wall clock, no socket, no filesystem, no third-party oracle.
@@ -218,15 +202,6 @@ impl Reply {
             )
         })
     }
-
-    fn cors(&self) -> String {
-        self.headers
-            .get("access-control-allow-origin")
-            .unwrap_or_else(|| panic!("response is missing the CORS header: {:?}", self.headers))
-            .to_str()
-            .expect("CORS header must be ASCII")
-            .to_string()
-    }
 }
 
 // ── Assertion helpers ───────────────────────────────────────────────────────
@@ -280,13 +255,9 @@ async fn test_health_returns_the_service_literal() {
             "service": "nerve",
             "protocolVersion": 2,
             "version": "0.1.0",
+            "release": nerve_hub::http::RELEASE,
             "watchers": 0,
-            "notify": {
-                "policy": "single",
-                "owner": null,
-                "surfaces": [],
-                "watchers": 0
-            }
+            "notifying": []
         })
     );
 }
@@ -309,32 +280,8 @@ async fn test_snapshot_makes_the_job_readable_on_get_jobs() {
 }
 
 #[tokio::test]
-async fn test_pending_with_producer_id_is_an_empty_array() {
-    // The pending subsystem is ported but dormant: nothing enqueues,
-    // so the contract is an empty array rather than a 404.
-    let reply = call(&hub(), get("/v1/actions/pending?producerId=t")).await;
-
-    assert_eq!(reply.status, StatusCode::OK);
-    assert_eq!(reply.json(), json!([]));
-}
-
-#[tokio::test]
-async fn test_action_result_miss_returns_the_404_literal() {
-    let body = json!({ "id": "nope", "state": "succeeded", "message": "x" }).to_string();
-
-    let reply = call(&hub(), post("/v1/actions/result?producerId=missing", &body)).await;
-
-    assert_eq!(reply.status, StatusCode::NOT_FOUND);
-    // Literal, matched by `./scripts/nerve.sh --verify-loop`.
-    assert_eq!(
-        reply.json(),
-        json!({ "error": "pending action not found or producer mismatch" })
-    );
-}
-
-#[tokio::test]
 async fn test_demo_loads_four_jobs() {
-    // `SubjectStore.swift:1039` seeds exactly four open jobs, all from producer
+    // The demo seeds exactly four open jobs, all from producer
     // `demo`, all on this machine. Ended rows are deliberately not demo'd.
     let hub = hub();
 
@@ -371,7 +318,7 @@ async fn test_refresh_returns_the_job_list() {
 }
 
 #[tokio::test]
-async fn test_actions_invoke_is_not_ported() {
+async fn test_actions_invoke_is_not_served() {
     // Deliberately dropped: invoking an action is an
     // NSWorkspace side effect and belongs to a surface. The body is whatever
     // the generic fallback says; only the status is contract.
@@ -391,36 +338,73 @@ async fn test_unknown_path_returns_the_not_found_literal() {
 }
 
 #[tokio::test]
-async fn test_every_response_carries_the_cors_header() {
-    // The Swift server wrote the header on every reply, whatever the
-    // status: success, guard rejection, decode failure and fallback alike.
+async fn test_no_response_lets_a_web_page_read_it() {
+    // No CORS header on any reply: a browser keeps every answer from a page.
     let hub = hub();
-    let oversized = json!({
-        "alias": MACHINE_ALIAS,
-        "jobs": [],
-        "pad": "A".repeat(1024 * 1024)
-    })
-    .to_string();
-
     let replies = [
         call(&hub, get("/v1/health")).await,
         call(&hub, post("/v1/snapshot", "{}")).await,
-        call(
-            &hub,
-            request(
-                "GET",
-                "/v1/health",
-                Body::empty(),
-                SocketAddr::from(([10, 0, 0, 5], 1_234)),
-            ),
-        )
-        .await,
         call(&hub, get("/v1/nope")).await,
-        call(&hub, post("/v1/snapshot", &oversized)).await,
     ];
-
     for reply in &replies {
-        assert_eq!(reply.cors(), "*", "status {} lost CORS", reply.status);
+        assert!(
+            reply.headers.get("access-control-allow-origin").is_none(),
+            "status {} carries a CORS header",
+            reply.status
+        );
+    }
+}
+
+fn with_header(mut request: Request<Body>, name: &'static str, value: &str) -> Request<Body> {
+    request
+        .headers_mut()
+        .insert(name, value.parse().expect("test header must parse"));
+    request
+}
+
+#[tokio::test]
+async fn test_shutdown_raises_the_stop_switch() {
+    let clock = Arc::new(FakeClock::new(datetime!(2026-07-19 00:00:00 UTC)));
+    let store = JobStore::new(clock, MACHINE_ALIAS.to_string(), Arc::new(EveryPidAlive));
+    let stop = tokio::sync::watch::Sender::new(false);
+    let hub = router(HubState::new(store).with_stop(stop.clone()));
+
+    let reply = call(&hub, post("/v1/shutdown", "")).await;
+
+    assert_eq!(reply.status, StatusCode::ACCEPTED);
+    assert!(*stop.borrow(), "the runtime was not told to stop");
+}
+
+#[tokio::test]
+async fn test_a_web_page_is_refused() {
+    let hub = hub();
+    let refused = [
+        with_header(get("/v1/jobs"), "origin", "https://evil.example"),
+        with_header(post("/v1/clear", "{}"), "origin", "null"),
+        // DNS rebinding: a page's own name that resolves to loopback.
+        with_header(get("/v1/jobs"), "host", "evil.example:17890"),
+    ];
+    for request in refused {
+        let reply = call(&hub, request).await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN);
+        assert_eq!(reply.json(), json!({ "error": "not from this machine" }));
+    }
+}
+
+#[tokio::test]
+async fn test_this_machine_s_clients_pass() {
+    let hub = hub();
+    let allowed = [
+        get("/v1/health"),
+        with_header(get("/v1/health"), "host", "127.0.0.1:17890"),
+        with_header(get("/v1/health"), "host", "localhost"),
+        with_header(get("/v1/health"), "host", "[::1]:17890"),
+        // Another hub, through an ssh forward on a random port.
+        with_header(get("/v1/health"), "host", "127.0.0.1:54321"),
+        with_header(get("/v1/health"), "origin", "http://localhost:3000"),
+    ];
+    for request in allowed {
+        assert_eq!(call(&hub, request).await.status, StatusCode::OK);
     }
 }
 
@@ -473,7 +457,7 @@ async fn test_envelope_borrows_alias_from_a_job_and_backfills_the_rest() {
 #[tokio::test]
 async fn test_snapshot_without_any_alias_is_rejected() {
     // Nothing to borrow anywhere — including the degenerate `{}` body, which
-    // decodes to an empty envelope (`:296`) and then fails the guard.
+    // decodes to an empty envelope and then fails the guard.
     let hub = hub();
 
     let empty = call(&hub, post("/v1/snapshot", "{}")).await;
@@ -494,8 +478,7 @@ async fn test_snapshot_without_any_alias_is_rejected() {
 
 #[tokio::test]
 async fn test_any_non_empty_alias_is_accepted() {
-    // Open ingest: no allow-list, no rename, not even for the sentinel string
-    // `./scripts/nerve.sh --verify-loop` expected to be rejected (zombie assertion, fixed in T8).
+    // Open ingest: no allow-list and no rename, whatever the string.
     let hub = hub();
     let body = json!({
         "alias": "__not_configured__",
@@ -511,6 +494,46 @@ async fn test_any_non_empty_alias_is_accepted() {
         text(&job_in(&jobs_of(&hub).await, "a1"), "/alias"),
         "__not_configured__"
     );
+}
+
+#[tokio::test]
+async fn test_an_event_takes_the_envelope_alias() {
+    let hub = hub();
+    let body = json!({
+        "alias": "edge-box",
+        "events": [event("ev1", "e1", "job.created", json!({}))]
+    })
+    .to_string();
+
+    let reply = call(&hub, post("/v1/events", &body)).await;
+
+    assert_eq!(reply.json(), json!({ "applied": 1 }));
+    assert_eq!(
+        text(&job_in(&jobs_of(&hub).await, "e1"), "/alias"),
+        "edge-box"
+    );
+}
+
+#[tokio::test]
+async fn test_a_body_without_the_envelope_is_refused() {
+    let hub = hub();
+    let single = event(
+        "ev1",
+        "e1",
+        "job.created",
+        json!({ "alias": MACHINE_ALIAS }),
+    );
+    let bare = json!([single.clone()]);
+
+    for (route, body) in [
+        ("/v1/events", single.to_string()),
+        ("/v1/events", bare.to_string()),
+        ("/v1/snapshot", job("a1", json!({})).to_string()),
+    ] {
+        let reply = call(&hub, post(route, &body)).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{route} {body}");
+    }
+    assert_eq!(array(&jobs_of(&hub).await).len(), 0);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -537,7 +560,7 @@ async fn test_non_loopback_peer_is_forbidden() {
 
 #[tokio::test]
 async fn test_loopback_subnet_peer_is_allowed() {
-    // Swift accepts the whole `127.` prefix (`:133`), not just `127.0.0.1`.
+    // The whole `127.0.0.0/8` block is loopback, not just `127.0.0.1`.
     let reply = call(
         &hub(),
         request(
@@ -554,7 +577,7 @@ async fn test_loopback_subnet_peer_is_allowed() {
 
 #[tokio::test]
 async fn test_ipv6_loopback_peer_is_allowed() {
-    // `::1` (`:139`).
+    // `::1` is the only IPv6 loopback.
     let reply = call(
         &hub(),
         request(
@@ -614,13 +637,10 @@ async fn test_no_input_shape_makes_a_handler_fail() {
             "/v1/events",
             json!({ "alias": MACHINE_ALIAS, "events": [{ "id": "ev1" }] }).to_string(),
         ),
-        ("POST", "/v1/actions/result", "[]".to_string()),
-        ("POST", "/v1/actions/result", "{}".to_string()),
         ("POST", "/v1/demo", "not json at all".to_string()),
         ("POST", "/v1/clear", "[1,2,3]".to_string()),
         ("POST", "/v1/refresh", String::new()),
-        ("GET", "/v1/actions/pending?producerId=a%20b", String::new()),
-        ("GET", "/v1/jobs?producerId=&sourceId=", String::new()),
+        ("GET", "/v1/jobs?producerId=", String::new()),
     ];
 
     for (method, uri, body) in cases {

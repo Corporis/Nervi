@@ -2,8 +2,7 @@
 //!
 //! A closed terminal never sends SessionEnd, so a job would otherwise sit in
 //! the panel forever. The probe is injected: process liveness is an OS fact,
-//! and the state machine must stay testable without one
-//! (`SubjectStore.swift:641`).
+//! and the state machine must stay testable without one.
 //!
 //! `kill(pid, 0)` stays true after the kernel gives that pid to someone else.
 //! The store records a start token beside `extensions.pid` when the producer
@@ -15,7 +14,7 @@ use std::sync::Arc;
 use crate::model::{Job, WireTime};
 
 /// A job younger than this is never reaped: a producer may not have published
-/// its pid yet right after spawn (`SubjectStore.swift:645`).
+/// its pid yet right after spawn.
 pub const MIN_REAP_AGE_SECS: i64 = 3;
 
 pub use nerve_platform::pid::PidState;
@@ -33,8 +32,7 @@ pub trait PidProbe: Send + Sync {
 }
 
 /// The probe the daemon injects — `kill(pid, 0)` on unix, `OpenProcess` on
-/// Windows, plus the process start token when the OS will give one
-/// (`SubjectStore.swift:682`).
+/// Windows, plus the process start token when the OS will give one.
 ///
 /// Neither call signals the agent. Only a definite "no such process", or a
 /// start token that no longer matches the one recorded for that pid, counts
@@ -86,18 +84,12 @@ impl Reaper {
     }
 
     /// Every job that should be closed as `process_gone` right now.
-    pub fn victims<'a>(
-        &self,
-        jobs: impl Iterator<Item = &'a Job>,
-        now: WireTime,
-        machine_alias: &str,
-    ) -> Vec<Victim> {
-        jobs.filter_map(|job| self.victim(job, now, machine_alias))
-            .collect()
+    pub fn victims<'a>(&self, jobs: impl Iterator<Item = &'a Job>, now: WireTime) -> Vec<Victim> {
+        jobs.filter_map(|job| self.victim(job, now)).collect()
     }
 
-    fn victim(&self, job: &Job, now: WireTime, _machine_alias: &str) -> Option<Victim> {
-        if job.is_ended() || !job.is_conversation_job() {
+    fn victim(&self, job: &Job, now: WireTime) -> Option<Victim> {
+        if job.is_ended() {
             return None;
         }
         // Only local-authority jobs enter this store; remote snapshots are separate.

@@ -8,6 +8,9 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, fmt};
 
+/// How many daily log files the hub keeps; older ones are deleted.
+const KEEP_DAYS: usize = 14;
+
 /// Install the global subscriber. Safe to skip in tests (events become no-ops).
 pub fn init(verbose: bool) {
     let default = if verbose {
@@ -19,19 +22,23 @@ pub fn init(verbose: bool) {
 
     let stderr = fmt::layer().with_writer(std::io::stderr).with_target(true);
 
-    let file_layer = match std::fs::create_dir_all(nerve_platform::logs::dir()) {
-        Ok(()) => {
-            let file =
-                tracing_appender::rolling::daily(nerve_platform::logs::dir(), "nerve-hub.log");
-            Some(
-                fmt::layer()
-                    .with_writer(file)
-                    .with_ansi(false)
-                    .with_target(true),
-            )
-        }
-        Err(_) => None,
-    };
+    // Daily files, the last two weeks kept.
+    let file_layer = std::fs::create_dir_all(nerve_platform::logs::dir())
+        .ok()
+        .and_then(|()| {
+            tracing_appender::rolling::Builder::new()
+                .rotation(tracing_appender::rolling::Rotation::DAILY)
+                .filename_prefix("nerve-hub.log")
+                .max_log_files(KEEP_DAYS)
+                .build(nerve_platform::logs::dir())
+                .ok()
+        })
+        .map(|file| {
+            fmt::layer()
+                .with_writer(file)
+                .with_ansi(false)
+                .with_target(true)
+        });
 
     let _ = tracing_subscriber::registry()
         .with(filter)

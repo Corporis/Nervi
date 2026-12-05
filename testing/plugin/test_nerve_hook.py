@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch, MagicMock
 
-path = Path(__file__).resolve().parents[3] / "plugins/nerve/hooks/nerve.py"
+path = Path(__file__).resolve().parents[2] / "plugins/nerve/hooks/nerve.py"
 spec = importlib.util.spec_from_file_location("nerve", path)
 hook = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hook)
@@ -43,4 +43,10 @@ class AdapterTests(unittest.TestCase):
     def test_same_slot_for_new_session(self):
         with patch.object(hook,"agent_pid",return_value=123):
             self.assertEqual(hook.enrich({"session_id":"a"})["slotId"],hook.enrich({"session_id":"b"})["slotId"])
+    def test_the_walk_passes_wrappers_to_the_agent(self):
+        unix = {4: "3 bash", 3: "2 node", 2: "1 claude"}
+        self.assertEqual(hook.walk_agent(4, lambda pid: unix.get(pid, "")), 3)
+        table = hook.process_table("20 19 python.exe\r\n19 18 py.exe\r\n18 17 cmd.exe\r\n17 4 codex.exe\r\n")
+        self.assertEqual(hook.walk_agent(19, lambda pid: table.get(pid, "")), 17)
+        self.assertEqual(hook.walk_agent(19, lambda pid: ""), 19, "no table keeps the parent")
 if __name__ == "__main__": unittest.main()

@@ -54,8 +54,8 @@ pub fn stream_router(state: StreamState) -> Router {
         // cannot be merged, and there is only one of them.
         .method_not_allowed_fallback(routes::not_found)
         .with_state(state)
+        .layer(middleware::from_fn(guard::same_machine_only))
         .layer(middleware::from_fn(guard::loopback_only))
-        .layer(middleware::from_fn(guard::allow_any_origin))
 }
 
 /// `?surface=<label>` names this connection for the notify lease. Every

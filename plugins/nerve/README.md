@@ -34,7 +34,7 @@ codex plugin add nerve@nerve
 ## Develop
 
 ```bash
-python3 sources/agents/tests/test_nerve_hook.py
+python3 testing/plugin/test_nerve_hook.py
 node --test plugins/nerve/hooks/nerve.test.js
 cargo test -p nerve-hub hook   # all producer mappings in the hub
 python3 -B scripts/check-plugin.py

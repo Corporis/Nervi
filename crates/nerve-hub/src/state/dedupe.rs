@@ -1,7 +1,7 @@
 //! At-most-once event application.
 //!
 //! Hooks retry and fan out, so the same event id can arrive twice. Remembering
-//! ids bounds that at the cost of a fixed-size window (`SubjectStore.swift:26`).
+//! ids bounds that at the cost of a fixed-size window.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -9,8 +9,7 @@ use std::collections::{HashSet, VecDeque};
 pub const MAX_SEEN_EVENTS: usize = 4_000;
 
 /// How many ids are dropped once the window overflows — batching keeps the
-/// eviction cost amortised instead of paying it on every insert
-/// (`SubjectStore.swift:860`).
+/// eviction cost amortised instead of paying it on every insert.
 pub const SEEN_EVENT_EVICT_BATCH: usize = 500;
 
 /// The sliding window of applied event ids.

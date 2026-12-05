@@ -22,17 +22,18 @@ use crate::frame::{Frame, JobView};
 /// `crates/nerve-hub/src/state/store.rs:457`), so the surface is proved to
 /// tolerate fields it does not model.
 ///
-/// The expected class of each row, and the line of the former Swift app's
-/// `Subject.swift` that decided it (now `crates/nerve-hub/src/model/job.rs`):
+/// The expected class of each row, and the rule of the hub's status
+/// derivation (`display` in `crates/nerve-hub/src/projection.rs`) that
+/// decides it:
 ///
-/// | id | facets | class | Swift |
-/// |----|--------|-------|-------|
-/// | `claude-code:problem` | `outcome=failure` | problem | `Subject.swift:39` |
-/// | `claude-code:attention` | `attention{required,input}` | attention | `Subject.swift:43-52` |
-/// | `claude-code:waiting` | `attention{suggested,resource}` | attention | `Subject.swift:43` |
-/// | `claude-code:running` | `current.type=thinking`, poisoned summary | running | `Subject.swift:81-85` |
-/// | `claude-code:success` | `active` + `outcome=partial` + `monitor` | monitor | `Subject.swift:66-77` |
-/// | `claude-code:inactive` | `current.type=starting` | inactive | `Subject.swift:92-93` |
+/// | id | facets | class | rule |
+/// |----|--------|-------|------|
+/// | `claude-code:problem` | `outcome=failure` | problem | a failure outranks every other facet |
+/// | `claude-code:attention` | `attention{required,input}` | attention | an ask reason at informational or above |
+/// | `claude-code:waiting` | `attention{suggested,resource}` | waiting | a wait reason at informational or above |
+/// | `claude-code:running` | `current.type=thinking`, poisoned summary | running | busy activity on an open job |
+/// | `claude-code:success` | `active` + `outcome=partial` + `monitor` | monitor | an open job with a partial outcome |
+/// | `claude-code:inactive` | `current.type=starting` | inactive | an idle, starting or booting activity |
 /// | `claude-code:departed` | `ended` + `outcome=failure` | (never counted) | — |
 ///
 /// `claude-code:running` carries `current.summary = "build failed!!"` and a
@@ -61,7 +62,7 @@ pub const SIX_STATE_FRAME: &str = r#"{
       "version": 7,
       "extensions": { "pid": 4242 },
       "timeline": [
-        { "kind": "attention.changed", "title": "Tool failed", "at": "2026-07-19T08:09:00Z" }
+        { "kind": "attention.changed", "title": "Tool failed", "timestamp": "2026-07-19T08:09:00Z" }
       ]
     },
     {

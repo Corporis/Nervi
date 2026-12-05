@@ -130,12 +130,22 @@ pub struct Reach {
     pub ssh_urls: bool,
 }
 
+/// The terminal tab a local agent runs in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalTab {
+    /// Its tty, a bare `/dev/ttys004` or `/dev/pts/3`.
+    pub device: String,
+    /// The folder it was started in, for a terminal app that knows its tabs
+    /// by folder rather than by tty.
+    pub workspace: Option<String>,
+}
+
 /// What Open tries, in order: the terminal tab, the ssh Host, then
 /// [`Self::fallback`], which always says what happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landing {
-    /// The local tty the agent runs in.
-    pub terminal: Option<String>,
+    /// The local terminal tab the agent runs in.
+    pub terminal: Option<TerminalTab>,
     /// `ssh://{host}` for a job on another machine.
     pub ssh: Option<String>,
     pub fallback: OpenPlan,
@@ -153,8 +163,18 @@ pub fn landing(job: &JobView, reach: Reach) -> Landing {
         .filter(|_| reach.ssh_urls && !matches!(fallback, OpenPlan::Shell(_)))
         .filter(|host| is_plain_host(host))
         .map(|host| format!("ssh://{host}"));
+    let workspace = job
+        .context
+        .workspace
+        .as_deref()
+        .map(str::trim)
+        .filter(|workspace| path::is_absolute(workspace))
+        .map(str::to_string);
     Landing {
-        terminal: terminal.map(str::to_string),
+        terminal: terminal.map(|device| TerminalTab {
+            device: device.to_string(),
+            workspace,
+        }),
         ssh,
         fallback,
         host: host.map(str::to_string),

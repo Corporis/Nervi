@@ -1,7 +1,6 @@
 //! The bar above the rows: counts, grouping, Refresh, Clear and Settings.
 //!
-//! Every control has hover text and a spoken label (Swift `.help` and
-//! `.accessibilityLabel`) and is a Tab stop.
+//! Every control has hover text and a spoken label, and is a Tab stop.
 
 use gpui::{Context, Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, svg};
 use nerve_surface_core::status::StatusClass;
@@ -18,8 +17,8 @@ use crate::{
     preferences::GroupMode,
 };
 
-pub(super) const REFRESH_PATH: &str = "/v1/refresh";
-const CLEAR_PATH: &str = "/v1/clear";
+const REFRESH_PATH: &str = "/v1/refresh";
+pub(super) const CLEAR_PATH: &str = "/v1/clear";
 /// What a count shows while there is no live hub to count.
 const NO_COUNT: &str = "–";
 const BAR_HEIGHT: f32 = 40.;
@@ -41,8 +40,8 @@ const REFRESH: Tool = Tool {
 const CLEAR: Tool = Tool {
     id: "clear",
     icon: "clear.svg",
-    label: "Clear all",
-    help: "Clear all jobs from memory",
+    label: "Clear",
+    help: "Clear this Mac's jobs (remote machines keep theirs)",
 };
 const SETTINGS: Tool = Tool {
     id: "settings",
@@ -132,8 +131,21 @@ impl Panel {
             }))
             .child(div().flex_1())
             .child(self.group_tool(theme, cx))
-            .child(request_tool(REFRESH, REFRESH_PATH, can_request, theme, cx))
-            .child(request_tool(CLEAR, CLEAR_PATH, can_clear, theme, cx))
+            .child(
+                request_tool(REFRESH, can_request, self.request_pending, theme).when(
+                    can_request,
+                    |button| {
+                        button.on_click(cx.listener(|panel, _, _, cx| {
+                            panel.request(REFRESH_PATH, Some(super::REFRESHED), cx)
+                        }))
+                    },
+                ),
+            )
+            .child(
+                request_tool(CLEAR, can_clear, false, theme).when(can_clear, |button| {
+                    button.on_click(cx.listener(|panel, _, _, cx| panel.clear(cx)))
+                }),
+            )
             .child(
                 tool(SETTINGS, theme, true)
                     .tooltip(tip(SETTINGS.help))
@@ -179,8 +191,11 @@ impl Panel {
                     .rounded_md()
                     .text_size(px(11.))
                     .child(mode.title())
-                    .when(self.grouping == mode, |item| item.bg(theme.hover))
                     .hover(move |item| item.bg(theme.hover))
+                    .when(self.grouping == mode, |item| {
+                        item.bg(theme.selected)
+                            .hover(move |item| item.bg(theme.selected))
+                    })
                     .focus_visible(move |item| item.bg(theme.focus))
                     .on_click(cx.listener(move |panel, _, _, cx| {
                         update_preferences(cx, |prefs| prefs.panel_group_mode = mode);
@@ -226,21 +241,15 @@ impl Panel {
     }
 }
 
-/// A tool that POSTs `path` to the hub; inert while `enabled` is false.
-fn request_tool(
-    spec: Tool,
-    path: &'static str,
-    enabled: bool,
-    theme: Theme,
-    cx: &Context<Panel>,
-) -> Stateful<Div> {
-    let help = spec.help;
-    tool(spec, theme, enabled)
-        .tooltip(tip(help))
-        .when(enabled, |button| {
-            button.on_click(cx.listener(move |panel, _, _, cx| panel.request(path, cx)))
-        })
+/// A tool that asks the hub for something; inert while `enabled` is false,
+/// and saying so while its own request runs.
+fn request_tool(spec: Tool, enabled: bool, pending: bool, theme: Theme) -> Stateful<Div> {
+    let help = if pending { WORKING } else { spec.help };
+    tool(spec, theme, enabled).tooltip(tip(help))
 }
+
+/// A request tool's hover text while the hub works on it.
+const WORKING: &str = "Working…";
 
 /// An icon tool. The caller adds its hover text: GPUI takes one per element.
 fn tool(spec: Tool, theme: Theme, enabled: bool) -> Stateful<Div> {

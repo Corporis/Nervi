@@ -12,12 +12,10 @@
 //!   pub struct Event    // serde, camelCase wire names, Clone + Debug
 //!   pub struct Envelope // {alias?, machineKind?, jobs?, events?} — declared
 //!                       // for the HTTP routes; NOT exercised in this file.
-//!   pub enum ActionState { Available, Pending, Succeeded, Failed, Expired, Unsupported }
-//!                       // serde rename_all = "lowercase"
 //!
 //! nerve_hub::state
-//!   pub const MAX_SEEN_EVENTS: usize          // 4000 (see `SubjectStore.swift:26`)
-//!   pub const SEEN_EVENT_EVICT_BATCH: usize   // 500  (see `SubjectStore.swift:860`)
+//!   pub const MAX_SEEN_EVENTS: usize          // 4000
+//!   pub const SEEN_EVENT_EVICT_BATCH: usize   // 500
 //!
 //!   #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 //!   pub enum PidState { Alive, Dead, Denied }  // Denied == EPERM: exists, unsignalable
@@ -38,46 +36,27 @@
 //!       pub fn apply_event(&mut self, event: Event) -> bool;
 //!       pub fn jobs_json(&self) -> serde_json::Value;
 //!       pub fn take_departed(&mut self) -> Vec<Job>;
-//!       pub fn expire_and_reap(&mut self);
+//!       pub fn reap(&mut self) -> bool;
 //!       pub fn clear(&mut self);
-//!
-//!       // Dormant pending subsystem: ported + testable, no route
-//!       // enqueues today. `id` is caller-supplied so the hub needs no uuid dep.
-//!       pub fn enqueue_pending(&mut self, id: &str, job_id: &str, action_id: &str) -> bool;
-//!       pub fn pending_json(&self, producer_id: Option<&str>) -> serde_json::Value;
-//!       pub fn complete_pending(
-//!           &mut self,
-//!           id: &str,
-//!           state: ActionState,
-//!           message: Option<&str>,
-//!           producer_id: Option<&str>,
-//!       ) -> bool;
 //!   }
 //! ```
 //!
-//! Semantics the signatures do not carry (ported from `SubjectStore.swift`):
+//! Semantics the signatures do not carry:
 //!
 //! * `apply_snapshot` returns the number of jobs **seen**, not stored — ended
-//!   and legacy-noise rows still count (`./scripts/nerve.sh --verify-loop` expects `applied:5`).
+//!   rows still count (`./scripts/nerve.sh --verify-loop` expects `applied:5`).
 //! * `jobs_json` is a **bare array**; every element is the job's wire JSON plus
 //!   a hub-maintained `"timeline"` array (always present, newest first, ≤ 40,
 //!   entries `{id, jobId, kind, title, timestamp}` — `id` opaque, no uuid dep).
-//! * Wire dates are RFC3339 **second precision, no fraction, `Z`** (matches
-//!   `nerve_hook.py:103` and Swift's `.iso8601` strategy); `version` is a `u64`
-//!   millisecond stamp (`nerve_hook.py:107`).
-//! * Job decoding requires `id`, `createdAt`, `updatedAt`, `version` (the hook
-//!   always sends them, and requiring them keeps T4's envelope fallback chain
-//!   honest); the remaining fields may carry serde defaults. Event decoding
-//!   requires `id`, `jobId`, `kind`, `timestamp`, `producerId`.
+//! * Wire dates are RFC3339 **second precision, no fraction, `Z`**; `version`
+//!   is a `u64` millisecond stamp (`hook::build` stamps the hub clock).
+//! * Job decoding requires `id`, `createdAt`, `updatedAt`, `version`; the
+//!   remaining fields may carry serde defaults. Event decoding requires `id`,
+//!   `jobId`, `kind`, `timestamp`, `producerId`.
 //! * `take_departed` drains: each evicted job's **terminal state**, once.
-//! * `expire_and_reap` is the maintenance tick — expire pending, then reap dead
-//!   local producer PIDs (`SubjectStore.swift:1021`).
-//! * `complete_pending` accepts only `Succeeded | Failed | Expired`; any other
-//!   state returns `false` (`SubjectStore.swift:979`). Swift defers the
-//!   re-arm to the main queue; the hub has no run loop, so the reset to
-//!   `available` happens inline — the observable end state is the contract.
-//! * `ensureLocalActions` is deliberately **not** ported: producer actions are
-//!   echoed verbatim.
+//! * `reap` is the maintenance tick: it ends rows whose local producer PID is
+//!   gone, and reports whether anything changed.
+//! * Producer actions are echoed verbatim; the hub never adds Open/Copy.
 //!
 //! Determinism: fake clock + fake `PidProbe`, hard-coded goldens, no wall
 //! clock, no network, no filesystem.
@@ -188,7 +167,7 @@ impl PidProbe for FakeProbe {
     }
 }
 
-/// Full wire job (every field the Swift model requires) with `overrides` applied
+/// Full wire job (every field the wire model requires) with `overrides` applied
 /// on top, so each test states only the fields it is about.
 fn job_fixture(id: &str, overrides: Value) -> Job {
     let base = json!({
@@ -307,7 +286,7 @@ fn test_job_dates_roundtrip_at_second_precision_utc() {
 
 #[test]
 fn test_job_version_roundtrips_as_u64_millis() {
-    // `nerve_hook.py:107` sends `int(time.time() * 1000)` — past u32 range.
+    // `hook::build` stamps epoch milliseconds — past u32 range.
     let job = job_fixture("claude-code:s1", json!({ "version": 1_766_400_000_000u64 }));
 
     assert_eq!(number(&wire(&job), "/version"), 1_766_400_000_000);
@@ -420,17 +399,16 @@ fn test_terminal_identity_stays_when_a_later_snapshot_omits_it() {
 }
 
 #[test]
-fn test_apply_snapshot_counts_every_job_including_ended_and_legacy() {
+fn test_apply_snapshot_counts_every_job_including_ended() {
     let mut fixture = fixture();
 
     let applied = fixture.store.apply_snapshot(vec![
         job_fixture("a1", json!({})),
         job_fixture("a5", json!({ "lifecycle": "ended", "outcome": "failure" })),
-        job_fixture("a1:child", json!({ "extensions": { "parentJobId": "a1" } })),
     ]);
 
     // `./scripts/nerve.sh --verify-loop` asserts `"applied":5` for a batch whose 5th job is ended.
-    assert_eq!(applied, 3);
+    assert_eq!(applied, 2);
     assert_eq!(array(&fixture.store.jobs_json()).len(), 1);
 }
 
@@ -519,34 +497,7 @@ fn test_hub_publishes_display_actions() {
     assert_eq!(text(&stored, "/actions/1/kind"), "copy_summary");
 }
 
-// ── 3. Legacy child hygiene (`Subject.swift:127`) ───────────────────────────
-
-#[test]
-fn test_legacy_child_with_parent_job_id_is_dropped() {
-    let mut fixture = fixture();
-
-    fixture.store.apply_snapshot(vec![job_fixture(
-        "child-1",
-        json!({ "extensions": { "parentJobId": "claude-code:s1" } }),
-    )]);
-
-    assert!(!has_job(&fixture.store.jobs_json(), "child-1"));
-}
-
-#[test]
-fn test_group_role_survives_multi_colon_id() {
-    // Explicit `role=group|member|job` is never noise, even with 2+ colons.
-    let mut fixture = fixture();
-
-    fixture.store.apply_snapshot(vec![job_fixture(
-        "molq:group:1",
-        json!({ "extensions": { "role": "group" } }),
-    )]);
-
-    assert!(has_job(&fixture.store.jobs_json(), "molq:group:1"));
-}
-
-// ── 4. Events: dedupe, ordering, create-on-miss ─────────────────────────────
+// ── 3. Events: dedupe, ordering, create-on-miss ─────────────────────────────
 
 #[test]
 fn test_repeated_event_id_is_ignored() {
@@ -632,7 +583,7 @@ fn test_event_for_unknown_job_without_name_is_ignored() {
     assert!(array(&fixture.store.jobs_json()).is_empty());
 }
 
-// ── 5. Timeline ─────────────────────────────────────────────────────────────
+// ── 4. Timeline ─────────────────────────────────────────────────────────────
 
 #[test]
 fn test_timeline_keeps_only_the_newest_forty_entries() {
@@ -660,7 +611,7 @@ fn test_timeline_keeps_only_the_newest_forty_entries() {
     assert_eq!(text(&timeline[0], "/jobId"), "a1");
 }
 
-// ── 6. Reaper ───────────────────────────────────────────────────────────────
+// ── 5. Reaper ───────────────────────────────────────────────────────────────
 
 #[test]
 fn test_reaper_ends_job_when_pid_probe_reports_dead() {
@@ -672,7 +623,7 @@ fn test_reaper_ends_job_when_pid_probe_reports_dead() {
     )]);
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(!has_job(&fixture.store.jobs_json(), "claude-code:s1"));
     let departed = fixture.store.take_departed();
@@ -695,7 +646,7 @@ fn test_reaper_treats_denied_probe_as_alive() {
     )]);
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(has_job(&fixture.store.jobs_json(), "claude-code:s1"));
     assert!(fixture.store.take_departed().is_empty());
@@ -712,7 +663,7 @@ fn test_reaper_skips_jobs_younger_than_min_age() {
     )]);
 
     fixture.clock.advance(Duration::from_secs(2));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(has_job(&fixture.store.jobs_json(), "claude-code:s1"));
 }
@@ -730,7 +681,7 @@ fn test_alias_does_not_change_local_authority() {
     )]);
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(!has_job(&fixture.store.jobs_json(), "claude-code:s1"));
     assert_eq!(fixture.store.take_departed().len(), 1);
@@ -746,7 +697,7 @@ fn test_reaper_ignores_pid_below_two() {
     ]);
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     let jobs = fixture.store.jobs_json();
     assert!(has_job(&jobs, "job-pid-one"));
@@ -773,7 +724,7 @@ fn test_reaper_ends_job_when_pid_start_no_longer_matches() {
 
     fixture.probe.set_start(4242, Some("200"));
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(!has_job(&fixture.store.jobs_json(), "claude-code:s1"));
     let departed = fixture.store.take_departed();
@@ -803,7 +754,7 @@ fn test_reaper_retargets_pid_start_when_the_producer_reports_again() {
     assert_eq!(text(&stored, "/extensions/pidStart"), "200");
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(has_job(&fixture.store.jobs_json(), "claude-code:s1"));
 }
@@ -821,7 +772,7 @@ fn test_reaper_keeps_job_when_start_time_is_missing() {
     fixture.probe.set_start(4242, None);
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(has_job(&fixture.store.jobs_json(), "claude-code:s1"));
     let stored = job_in(&fixture.store.jobs_json(), "claude-code:s1");
@@ -837,7 +788,7 @@ fn test_reaper_does_not_reap_a_job_with_no_pid() {
         .apply_snapshot(vec![job_fixture("claude-code:s1", json!({}))]);
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(has_job(&fixture.store.jobs_json(), "claude-code:s1"));
     assert!(fixture.probe.asked().is_empty());
@@ -861,14 +812,12 @@ fn test_reaper_forgets_pid_start_when_the_snapshot_drops_pid() {
     assert!(stored.pointer("/extensions/pidStart").is_none());
 
     fixture.clock.advance(Duration::from_secs(10));
-    fixture.store.expire_and_reap();
+    fixture.store.reap();
 
     assert!(has_job(&fixture.store.jobs_json(), "claude-code:s1"));
 }
 
-// ── 7. Pending actions (dormant subsystem) ──────────────────────────────────
-
-// ── 8. Clear ────────────────────────────────────────────────────────────────
+// ── 6. Clear ────────────────────────────────────────────────────────────────
 
 #[test]
 fn test_clear_empties_jobs_without_emitting_departed() {
@@ -882,4 +831,27 @@ fn test_clear_empties_jobs_without_emitting_departed() {
     assert!(array(&fixture.store.jobs_json()).is_empty());
     // `clear` is an admin wipe, not a lifecycle transition.
     assert!(fixture.store.take_departed().is_empty());
+}
+
+#[test]
+fn test_past_the_cap_the_stalest_open_job_leaves() {
+    use nerve_hub::state::MAX_LOCAL_JOBS;
+    let mut fixture = fixture();
+    // `stale` was updated before every other row.
+    fixture.store.apply_snapshot(vec![job_fixture(
+        "stale",
+        json!({ "updatedAt": "2026-07-18T00:00:00Z" }),
+    )]);
+    let others: Vec<Job> = (0..MAX_LOCAL_JOBS)
+        .map(|index| job_fixture(&format!("job-{index}"), json!({})))
+        .collect();
+    fixture.store.apply_snapshot(others);
+
+    let jobs = fixture.store.jobs_json();
+    let rows = jobs.as_array().expect("jobs are an array");
+    assert_eq!(rows.len(), MAX_LOCAL_JOBS);
+    assert!(rows.iter().all(|job| job["id"] != "stale"));
+    let departed = fixture.store.take_departed();
+    assert_eq!(departed.len(), 1);
+    assert_eq!(departed[0].id, "stale");
 }

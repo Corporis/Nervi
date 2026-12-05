@@ -3,15 +3,21 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>nerve-macos-surface</string>
+    <string>Nerve</string>
     <key>CFBundleIdentifier</key>
-    <string>app.nerve.Nerve.GPUI</string>
+    <string>app.nerve.Nerve</string>
     <key>CFBundleName</key>
-    <string>Nerve GPUI</string>
+    <string>Nerve</string>
+    <key>CFBundleDisplayName</key>
+    <string>Nerve</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Roy Kid. MIT License.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -26,6 +32,6 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Nerve selects the Terminal tab running your task when you click its row.</string>
+    <string>Nerve brings forward the Terminal, iTerm2 or Ghostty tab running your task when you open its row.</string>
 </dict>
 </plist>

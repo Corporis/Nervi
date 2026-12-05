@@ -77,6 +77,24 @@ fn parse(body: &str) -> Result<Vec<Machine>, String> {
     serde_json::from_str(body).map_err(|error| error.to_string())
 }
 
+/// What `GET /v1/health` says about the hub.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub(super) struct Health {
+    pub(super) version: String,
+    #[serde(rename = "protocolVersion")]
+    pub(super) protocol: u32,
+    pub(super) watchers: usize,
+}
+
+/// The hub's health, or why it could not be read.
+pub(super) fn health() -> Result<Health, String> {
+    let body = Hub::loopback()
+        .get("/v1/health")
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
+}
+
 /// Read the hosts in `~/.ssh/config` again.
 pub(super) fn discover() -> Result<(), String> {
     post("/v1/machines/discover")
@@ -111,17 +129,6 @@ pub(super) fn disconnect(id: &str) -> Result<(), String> {
     post(&format!("/v1/machines/{id}/disconnect"))
 }
 
-/// Ask the hub to let one surface notify (`single`) or all of them.
-pub(super) fn set_notify_policy(single: bool) -> Result<(), String> {
-    Hub::loopback()
-        .send_json(
-            "/v1/notify",
-            HttpMethod::PUT,
-            &json!({ "policy": if single { "single" } else { "all" } }),
-        )
-        .map_err(|error| error.to_string())
-}
-
 fn post(path: &str) -> Result<(), String> {
     Hub::loopback()
         .send_json(path, HttpMethod::POST, &json!({}))
@@ -148,6 +155,22 @@ pub(super) fn local_name() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_reads_version_protocol_and_watchers() {
+        let health: Health = serde_json::from_str(
+            r#"{"ok":true,"service":"nerve","protocolVersion":2,"version":"0.1.0","watchers":3,"notifying":["macos"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            health,
+            Health {
+                version: "0.1.0".into(),
+                protocol: 2,
+                watchers: 3
+            }
+        );
+    }
 
     #[test]
     fn a_row_reads_its_state_and_address() {

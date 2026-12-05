@@ -66,15 +66,15 @@
 //!     pub kind: Option<String>,
 //! }
 //!
-//! /// Lenient wire enums, ported from `crates/nerve-hub/src/model/facet.rs`:
+//! /// Lenient wire enums, the same rule as `crates/nerve-hub/src/model/facet.rs`:
 //! /// input is trimmed and lower-cased, anything unrecognised degrades to the
 //! /// fallback rather than failing the frame.
 //! pub enum Lifecycle { Created, Pending, Active, Suspended, Ended, Unknown }
 //! pub enum AttentionLevel { None, Informational, Suggested, Required, Urgent }
 //! pub enum Health { Ok, Degraded, Unresponsive, Unknown }
 //! pub enum Outcome { Success, Failure, Cancelled, Partial, Unknown }
-//! // `AttentionLevel` is `Ord`, ascending in the order declared above
-//! // (`CoreTypes.swift:29-41`) — `Subject.swift:43` compares with `>=`.
+//! // `AttentionLevel` is `Ord`, ascending in the order declared above — the
+//! // hub's status derivation compares levels with `>=`.
 //!
 //! /// A UTC instant at whole-second precision — the one wire date shape
 //! /// (`crates/nerve-hub/src/model/time.rs`).
@@ -223,7 +223,6 @@ fn job_extensions_keep_role_group_and_ribbon() {
         "extensions": {
             "role": "member",
             "groupId": "g1",
-            "parentJobId": "parent",
             "paintRibbon": false,
             "mystery": 1
         }
@@ -231,17 +230,7 @@ fn job_extensions_keep_role_group_and_ribbon() {
 
     assert_eq!(decoded.extensions.role.as_deref(), Some("member"));
     assert_eq!(decoded.extensions.group_id.as_deref(), Some("g1"));
-    assert_eq!(decoded.extensions.parent_job_id.as_deref(), Some("parent"));
     assert_eq!(decoded.extensions.paint_ribbon, Some(false));
-}
-
-#[test]
-fn an_unknown_notify_policy_on_a_frame_is_single() {
-    let decoded = frame(r#"{"notify":{"policy":"nope","owner":"windows"}}"#);
-    assert_eq!(
-        decoded.notify.policy,
-        nerve_surface_core::notify::NotifyPolicy::Single
-    );
 }
 
 #[test]

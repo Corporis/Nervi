@@ -4,7 +4,46 @@
 //! (`nerve_surface_core::display::elapsed_label`).
 
 use nerve_surface_core::frame::{TimelineEntry, WireTime};
-use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle};
+use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSTimeZone};
+use time::{Date, OffsetDateTime, UtcOffset};
+
+/// Today in the user's time zone: what decides whether a timeline entry
+/// shows its time or its date.
+pub(super) struct Today {
+    date: Date,
+    offset: UtcOffset,
+}
+
+impl Today {
+    pub(super) fn now() -> Self {
+        let seconds = NSTimeZone::localTimeZone().secondsFromGMT();
+        let offset = i32::try_from(seconds)
+            .ok()
+            .and_then(|seconds| UtcOffset::from_whole_seconds(seconds).ok())
+            .unwrap_or(UtcOffset::UTC);
+        Self::at(OffsetDateTime::now_utc(), offset)
+    }
+
+    fn at(now: OffsetDateTime, offset: UtcOffset) -> Self {
+        Self {
+            date: now.to_offset(offset).date(),
+            offset,
+        }
+    }
+
+    fn is_today(&self, at: OffsetDateTime) -> bool {
+        at.to_offset(self.offset).date() == self.date
+    }
+
+    /// "3:04 PM" today, "11/10/26" on any other day.
+    pub(super) fn stamp(&self, at: WireTime) -> String {
+        if self.is_today(at.instant()) {
+            time_of_day(at)
+        } else {
+            short_date(at)
+        }
+    }
+}
 
 /// "Nov 11, 2026 at 3:04 PM", in the user's locale and time zone.
 pub(super) fn date_time(at: WireTime) -> String {
@@ -21,6 +60,15 @@ pub(super) fn time_of_day(at: WireTime) -> String {
         at,
         NSDateFormatterStyle::NoStyle,
         NSDateFormatterStyle::ShortStyle,
+    )
+}
+
+/// "11/10/26", in the user's locale and time zone.
+fn short_date(at: WireTime) -> String {
+    localized(
+        at,
+        NSDateFormatterStyle::ShortStyle,
+        NSDateFormatterStyle::NoStyle,
     )
 }
 
@@ -46,11 +94,25 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn today_is_decided_in_the_user_s_time_zone() {
+        let utc = |day: u8, hour: u8| {
+            Date::from_calendar_date(2026, time::Month::December, day)
+                .unwrap()
+                .with_hms(hour, 0, 0)
+                .unwrap()
+                .assume_utc()
+        };
+        let today = Today::at(utc(5, 3), UtcOffset::from_hms(8, 0, 0).unwrap());
+        assert!(today.is_today(utc(4, 17)), "01:00 on the 5th, local");
+        assert!(!today.is_today(utc(4, 15)), "23:00 on the 4th, local");
+    }
+
+    #[test]
     fn recent_activity_is_the_newest_entries_first() {
         let job = testkit::job(json!({"id": "a", "timeline": [
-            {"title": "old", "at": "2026-07-19T12:00:00Z"},
-            {"title": "new", "at": "2026-07-19T12:02:00Z"},
-            {"title": "mid", "at": "2026-07-19T12:01:00Z"}
+            {"title": "old", "timestamp": "2026-07-19T12:00:00Z"},
+            {"title": "new", "timestamp": "2026-07-19T12:02:00Z"},
+            {"title": "mid", "timestamp": "2026-07-19T12:01:00Z"}
         ]}));
         let titles: Vec<&str> = recent(&job.timeline, 2)
             .into_iter()

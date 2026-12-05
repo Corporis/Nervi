@@ -119,22 +119,6 @@ export interface Job {
   updatedAt?: string;
 }
 
-export type NotifyPolicy = "all" | "single";
-
-export interface NotifyLease {
-  policy: NotifyPolicy;
-  owner?: string;
-  surfaces: string[];
-  watchers: number;
-}
-
-/** Older hub omitted `notify`; every surface may fire. */
-export const EMPTY_NOTIFY: NotifyLease = {
-  policy: "single",
-  surfaces: [],
-  watchers: 0,
-};
-
 export interface HubNotification { id: string; target: string; jobId: string; title: string; body: string; level: string; sound: boolean }
 export interface Frame {
   hubInstanceId?:string;
@@ -143,7 +127,6 @@ export interface Frame {
   summary?: Record<string, unknown>;
   jobs: Job[];
   departed: Job[];
-  notify: NotifyLease;
 }
 
 const LIFECYCLES = new Set<Lifecycle>([
@@ -317,25 +300,7 @@ export function parseFrame(raw: string): Frame {
         .map(parseJob)
         .filter((job): job is Job => job !== undefined)
     : [];
-  return {hubInstanceId:asString(record.hubInstanceId),revision:typeof record.revision==="number"?record.revision:0, jobs, departed, notify: parseNotify(record.notify), notifications: Array.isArray(record.notifications) ? record.notifications as HubNotification[] : [], summary: asRecord(record.summary) ?? {} };
-}
-
-function parseNotify(value: unknown): NotifyLease {
-  const record = asRecord(value);
-  if (!record) return EMPTY_NOTIFY;
-  const raw = typeof record.policy === "string" ? record.policy.trim().toLowerCase() : "";
-  // Missing or unknown policy on a present object is single, the hub default.
-  // A missing object also uses the hub default.
-  const policy: NotifyPolicy = raw === "all" ? "all" : "single";
-  const owner = asString(record.owner);
-  const surfaces = Array.isArray(record.surfaces)
-    ? record.surfaces.filter((item): item is string => typeof item === "string")
-    : [];
-  const watchers =
-    typeof record.watchers === "number" && Number.isFinite(record.watchers)
-      ? record.watchers
-      : 0;
-  return { policy, owner, surfaces, watchers };
+  return {hubInstanceId:asString(record.hubInstanceId),revision:typeof record.revision==="number"?record.revision:0, jobs, departed, notifications: Array.isArray(record.notifications) ? record.notifications as HubNotification[] : [], summary: asRecord(record.summary) ?? {} };
 }
 
 export function parseJobsList(raw: string): Job[] {

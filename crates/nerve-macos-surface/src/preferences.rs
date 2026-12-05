@@ -2,27 +2,14 @@ use nerve_surface_core::{
     palette::{Rgb, WHITE, color_of},
     status::StatusClass,
 };
-use objc2_foundation::{NSString, NSUserDefaults};
 use serde::Deserialize;
 
 use crate::settings_blob;
 
-/// Keys an earlier build kept beside the blob, under `nerve.gpui.*`, while
-/// another app owned the blob. Each wins over the blob's field once, is
-/// written into it, and is removed ([`Preferences::load`]).
-const PANEL_WIDTH: &str = "nerve.gpui.panelWidth";
-const PANEL_HEIGHT: &str = "nerve.gpui.panelHeight";
-const PANEL_GROUP: &str = "nerve.gpui.panelGroupMode";
-/// Only ever written `true`: the blob's flag OR this one.
-const FIRST_RUN: &str = "nerve.gpui.hasCompletedFirstRun";
-const FIT_PANEL: &str = "nerve.gpui.fitPanel";
-const RETIRED_KEYS: [&str; 5] = [PANEL_WIDTH, PANEL_HEIGHT, PANEL_GROUP, FIRST_RUN, FIT_PANEL];
-
-/// The smallest and largest panel width, in points: Swift's
-/// `SettingsStore.panelWidthRange`.
+/// The smallest and largest panel width, in points.
 pub(crate) const PANEL_WIDTH_RANGE: (f32, f32) = (280., 560.);
-/// The smallest and largest saved panel height, in points: Swift's
-/// `SettingsStore.panelHeightRange`. A fitted panel may be shorter.
+/// The smallest and largest saved panel height, in points. A fitted panel
+/// may be shorter.
 pub(crate) const PANEL_HEIGHT_RANGE: (f32, f32) = (180., 720.);
 /// Dark backgrounds lift every status colour this far toward white.
 const DARK_LIFT: f32 = 0.04;
@@ -51,6 +38,11 @@ pub(crate) struct Preferences {
     pub(crate) ribbon_roots_only: bool,
     /// The welcome coach was finished or skipped (`panel::coach`).
     pub(crate) has_completed_first_run: bool,
+    /// The panel has shown a job at least once: its empty state says "No
+    /// active conversations", not "Connect your first agent".
+    pub(crate) has_seen_jobs: bool,
+    /// ⌃⌥N opens and closes the panel from anywhere (`shortcut`).
+    pub(crate) panel_shortcut_enabled: bool,
 }
 
 impl Default for Preferences {
@@ -71,60 +63,24 @@ impl Default for Preferences {
             ribbon_motion_style: RibbonMotion::default(),
             ribbon_roots_only: true,
             has_completed_first_run: false,
+            has_seen_jobs: false,
+            panel_shortcut_enabled: false,
         }
     }
 }
 
 impl Preferences {
     pub(crate) fn load() -> Self {
-        let mut prefs: Self = settings_blob::read()
-            .and_then(|blob| match serde_json::from_slice(&blob) {
+        settings_blob::read()
+            .and_then(|blob| match serde_json::from_slice::<Self>(&blob) {
                 Ok(prefs) => Some(prefs),
                 Err(error) => {
-                    tracing::error!(%error, "cannot read the shared settings blob");
+                    tracing::error!(%error, "cannot read the settings blob");
                     None
                 }
             })
-            .unwrap_or_default();
-        let read = prefs.clamped();
-        if let Some(suite) = settings_blob::suite()
-            && RETIRED_KEYS
-                .iter()
-                .any(|key| suite.objectForKey(&NSString::from_str(key)).is_some())
-        {
-            prefs.apply_overrides(&suite);
-            prefs = prefs.clamped();
-            settings_blob::merge(prefs.panel_fields());
-            for key in RETIRED_KEYS {
-                suite.removeObjectForKey(&NSString::from_str(key));
-            }
-            return prefs;
-        }
-        read
-    }
-
-    /// The retired keys win over the blob where they are set.
-    fn apply_overrides(&mut self, suite: &NSUserDefaults) {
-        let has = |key: &NSString| suite.objectForKey(key).is_some();
-        let key = NSString::from_str(PANEL_WIDTH);
-        if has(&key) {
-            self.panel_width = suite.floatForKey(&key);
-        }
-        let key = NSString::from_str(PANEL_HEIGHT);
-        if has(&key) {
-            self.panel_height = suite.floatForKey(&key);
-        }
-        let key = NSString::from_str(FIT_PANEL);
-        if has(&key) {
-            self.fit_panel = suite.boolForKey(&key);
-        }
-        if suite.boolForKey(&NSString::from_str(FIRST_RUN)) {
-            self.has_completed_first_run = true;
-        }
-        let group = suite.integerForKey(&NSString::from_str(PANEL_GROUP));
-        if let Some(mode) = group_mode(group) {
-            self.panel_group_mode = mode;
-        }
+            .unwrap_or_default()
+            .clamped()
     }
 
     pub(crate) fn clamped(mut self) -> Self {
@@ -140,7 +96,7 @@ impl Preferences {
     }
 
     /// Save what the panel itself changes: its size, its grouping, whether
-    /// it fits its rows, and the finished welcome.
+    /// it fits its rows, the finished welcome and the first job it showed.
     pub(crate) fn save_changes(self, previous: Self) {
         let changed: Vec<_> = self
             .panel_fields()
@@ -155,7 +111,7 @@ impl Preferences {
     }
 
     /// The blob fields the panel writes, as the blob spells them.
-    fn panel_fields(self) -> [(&'static str, serde_json::Value); 5] {
+    fn panel_fields(self) -> [(&'static str, serde_json::Value); 6] {
         use serde_json::json;
         [
             ("panelWidth", json!(self.panel_width)),
@@ -163,14 +119,9 @@ impl Preferences {
             ("panelGroupMode", json!(self.panel_group_mode.key())),
             ("fitPanel", json!(self.fit_panel)),
             ("hasCompletedFirstRun", json!(self.has_completed_first_run)),
+            ("hasSeenJobs", json!(self.has_seen_jobs)),
         ]
     }
-}
-
-/// The retired `nerve.gpui.panelGroupMode`: 1-based, 0 (absent) for none.
-fn group_mode(code: isize) -> Option<GroupMode> {
-    let index = usize::try_from(code).ok()?.checked_sub(1)?;
-    GroupMode::ALL.get(index).copied()
 }
 
 impl gpui::Global for Preferences {}
@@ -201,7 +152,7 @@ fn deserialize_panel_columns<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<[bool; 4], D::Error> {
     let saved = Option::<Vec<String>>::deserialize(deserializer)?.unwrap_or_default();
-    // The Swift store keeps this order and drops the retired producer/status columns.
+    // Known names in `PANEL_COLUMNS` order; unknown names are ignored.
     let columns = PANEL_COLUMNS.map(|(column, _)| saved.iter().any(|value| value == column));
     Ok(if columns.contains(&true) {
         columns
@@ -309,7 +260,6 @@ pub(crate) enum GroupMode {
     #[default]
     Priority,
     Status,
-    #[serde(alias = "source")]
     Machine,
 }
 
@@ -386,16 +336,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_swift_panel_preferences_and_ignores_retired_columns() {
+    fn panel_columns_keep_known_names_in_order() {
         let prefs: Preferences = serde_json::from_str(
-            r#"{"panelColumns":["machine","producer","name"],"panelMemberVisibility":"all"}"#,
+            r#"{"panelColumns":["machine","unknown","name"],"panelMemberVisibility":"all"}"#,
         )
         .unwrap();
 
         assert_eq!(prefs.panel_columns, [true, false, true, false]);
         assert!(prefs.panel_member_visibility.shows(StatusClass::Running));
 
-        for saved in ["{}", r#"{"panelColumns":["status"]}"#] {
+        for saved in ["{}", r#"{"panelColumns":["unknown"]}"#] {
             let prefs: Preferences = serde_json::from_str(saved).unwrap();
             assert_eq!(prefs.panel_columns, DEFAULT_PANEL_COLUMNS);
             assert!(!prefs.panel_member_visibility.shows(StatusClass::Running));
@@ -403,16 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn the_retired_group_key_reads_its_one_based_codes() {
-        assert!(group_mode(1) == Some(GroupMode::Priority));
-        assert!(group_mode(3) == Some(GroupMode::Machine));
-        assert!(group_mode(0).is_none());
-        assert!(group_mode(-1).is_none());
-        assert!(group_mode(4).is_none());
-    }
-
-    #[test]
-    fn panel_size_uses_swifts_ranges() {
+    fn panel_size_is_clamped_to_its_ranges() {
         let tiny = Preferences {
             panel_width: 10.,
             panel_height: 80.,

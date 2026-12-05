@@ -1,0 +1,49 @@
+# Changelog
+
+Nerve's release number is the Cargo workspace's `version`; see
+[CONTRIBUTING.md](./CONTRIBUTING.md#releasing). The marketplace plugin
+(`plugins/nerve`) is versioned on its own.
+
+## Unreleased
+
+### macOS app
+
+- The welcome coach opens under the menu-bar icon on a fresh launch (it
+  opened off the bottom-left of the screen), and its last page shows whole,
+  with Done in reach, whatever the saved panel height.
+- Notification permission is asked after the coach, never over it.
+- The panel filters as you type, Escape clears the filter, and rows show
+  "Opening…" while a terminal tab is brought forward off the main thread.
+- Terminal, iTerm2 and Ghostty (1.3+) tabs come forward when a row opens.
+- An optional ⌃⌥N shortcut opens the panel.
+- Text on a light accent (yellow, orange, green) is dark; white falls below
+  3:1 there. Light-mode timestamps reach 3:1.
+- Settings → About shows the hub, opens the logs folder and copies
+  diagnostics. Logs are kept for 14 days.
+- A release `Nerve.app` uses the hub it ships with.
+
+### Hub
+
+- Requests must name a loopback host, and web pages must be loopback pages
+  (403 otherwise); no response allows cross-origin reads.
+- `/v1/health` reports `release`; `nerve-hub ensure` asks an older running hub
+  to stop (`POST /v1/shutdown`) and starts its own.
+- SIGTERM stops the hub cleanly and closes every SSH tunnel.
+- At most 500 open jobs from this machine; past that, the least recently
+  updated one ends.
+
+### Plugin 0.3.1
+
+- On Windows the Claude and Codex hooks report the agent's process, not the
+  Git Bash or `py` launcher that runs the hook and exits with it.
+
+### tmux
+
+- Hooks sit at index 87 of each hook array and leave yours alone; `prefix+q`
+  closes only the Nerve sidebar; TPM installs with one `@plugin` line.
+
+### Distribution
+
+- `./scripts/nerve.sh --package` builds a release DMG, signed with a
+  Developer ID and the hardened runtime when given one, notarized on request,
+  with its Homebrew cask.

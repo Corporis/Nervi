@@ -4,21 +4,26 @@
 //! and grouping. This module is the one place that knows its suite and keys.
 
 use objc2::{AnyThread, rc::Retained};
-use objc2_foundation::{NSData, NSString, NSUserDefaults};
+use objc2_foundation::{NSBundle, NSData, NSString, NSUserDefaults};
 use serde_json::Value;
 
-/// The defaults domain the blob lives in; older Nerve releases wrote it as
-/// their standard defaults, so an install keeps its settings.
+/// The defaults domain the blob lives in: the app's own bundle identifier.
 const SUITE: &str = "app.nerve.Nerve";
-/// Newest first; the first key present is the blob.
-const KEYS: [&str; 3] = [
-    "nerve.settings.v5",
-    "nerve.settings.v4",
-    "nerve.settings.v3",
-];
+/// The blob's key.
+const KEY: &str = "nerve.settings.v5";
 
-/// The shared defaults domain, logged when it cannot be opened.
+/// The blob's defaults domain, logged when it cannot be opened.
+///
+/// Inside `Nerve.app` that is the standard defaults: AppKit refuses a suite
+/// named after the app's own bundle identifier. An unbundled `cargo run`
+/// opens it by name.
 pub(crate) fn suite() -> Option<Retained<NSUserDefaults>> {
+    let bundled = NSBundle::mainBundle()
+        .bundleIdentifier()
+        .is_some_and(|id| id.to_string() == SUITE);
+    if bundled {
+        return Some(NSUserDefaults::standardUserDefaults());
+    }
     let suite = NSUserDefaults::initWithSuiteName(
         NSUserDefaults::alloc(),
         Some(&NSString::from_str(SUITE)),
@@ -31,14 +36,13 @@ pub(crate) fn suite() -> Option<Retained<NSUserDefaults>> {
 
 /// The blob's bytes, or `None` when no version of it has been written yet.
 pub(crate) fn read() -> Option<Vec<u8>> {
-    let suite = suite()?;
-    KEYS.into_iter()
-        .find_map(|key| suite.dataForKey(&NSString::from_str(key)))
+    suite()?
+        .dataForKey(&NSString::from_str(KEY))
         .map(|data| data.to_vec())
 }
 
 /// Set `fields` in the blob and keep every other field as it is — including
-/// ones this build does not know, so an older or newer Nerve loses nothing.
+/// ones this build does not know.
 pub(crate) fn merge(fields: impl IntoIterator<Item = (&'static str, Value)>) {
     let Some(suite) = suite() else { return };
     let bytes = match merged(read().as_deref(), fields) {
@@ -51,7 +55,7 @@ pub(crate) fn merge(fields: impl IntoIterator<Item = (&'static str, Value)>) {
     let data = NSData::with_bytes(&bytes);
     // SAFETY: `setObject:forKey:` requires a property-list object, and
     // `NSData` is one; the key is a valid `NSString`.
-    unsafe { suite.setObject_forKey(Some(&data), &NSString::from_str(KEYS[0])) };
+    unsafe { suite.setObject_forKey(Some(&data), &NSString::from_str(KEY)) };
 }
 
 /// `stored` with `fields` set: an object, whatever was stored before. A blob

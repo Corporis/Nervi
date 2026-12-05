@@ -1,6 +1,5 @@
-//! The hover text behind the menu bar icon: how many jobs are active, as
-//! Swift's `MenuBarRibbonLabel` said, or that the hub is offline and what was
-//! last seen; then the one job most worth returning to.
+//! The hover text behind the menu bar icon: how many jobs are active, or that
+//! the hub is offline and what was last seen; then the one job most worth returning to.
 //!
 //! The budget is 127 UTF-16 code units, the most a tray tooltip may carry
 //! anywhere (`Shell_NotifyIcon`'s `szTip`), so a long job name never makes a

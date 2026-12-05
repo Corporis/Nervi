@@ -1,4 +1,4 @@
-//! Hover text: what Swift's `.help(...)` shows on every control and cell.
+//! Hover text, shown on every control and cell.
 
 use gpui::{AnyView, App, Context, IntoElement, Render, SharedString, Window, div, prelude::*, px};
 
@@ -12,8 +12,8 @@ struct Tooltip {
 }
 
 impl Render for Tooltip {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::for_window(window);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::for_window(window, cx);
         div()
             .max_w(px(MAX_WIDTH))
             .px_2()

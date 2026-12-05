@@ -9,10 +9,12 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const SLOT_ENV_KEYS = ["TERM_SESSION_ID","ITERM_SESSION_ID","WEZTERM_PANE","KITTY_WINDOW_ID","TMUX_PANE","WT_SESSION","ConEmuPID"];
 let cachedPid;
-const SHELLS = new Set(["bash", "sh", "zsh", "fish", "dash"]);
+// What runs a hook command without being the agent: a shell, or Windows'
+// Python launcher.
+const WRAPPERS = new Set(["bash", "sh", "zsh", "fish", "dash", "cmd", "powershell", "pwsh", "py"]);
 function isShell(name) {
-  const base = path.basename(name).toLowerCase();
-  return SHELLS.has(base) || base.endsWith(".sh");
+  const base = path.basename(name).toLowerCase().replace(/\.exe$/, "");
+  return WRAPPERS.has(base) || base.endsWith(".sh");
 }
 // Only a shell wrapper is skipped. node and python are often the agent itself;
 // walking past them records a terminal or IDE that outlives the session.
@@ -30,8 +32,28 @@ function walkAgent(start, lookup) {
 }
 function agentPid() {
   if (cachedPid !== undefined) return cachedPid;
-  if (process.platform === "win32") return cachedPid = process.ppid;
+  if (process.platform === "win32") {
+    // The command is a shell string: its parent is Git Bash, gone with it.
+    const table = windowsProcesses();
+    return cachedPid = walkAgent(process.ppid, pid => table.get(pid) || "");
+  }
   return cachedPid = walkAgent(process.ppid, pid => psLine(pid, "ppid=,comm="));
+}
+// Windows has no `ps`: one query for every process, "pid ppid name" a line.
+const WINDOWS_PROCESSES = "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }";
+function windowsProcesses() {
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PROCESSES],
+    {encoding: "utf8", timeout: 3000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"]});
+  return processTable(result.stdout || "");
+}
+// pid -> "ppid name", the shape walkAgent reads.
+function processTable(text) {
+  const table = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+    if (match) table.set(Number(match[1]), `${match[2]} ${match[3]}`);
+  }
+  return table;
 }
 function slotId() {
   const key = SLOT_ENV_KEYS.find(key => process.env[key]);
@@ -125,4 +147,4 @@ if (require.main === module) {
     process.exit(0);
   });
 }
-module.exports = { agentPid, walkAgent, slotId, postIngest, enrich, forward };
+module.exports = { agentPid, walkAgent, processTable, slotId, postIngest, enrich, forward };

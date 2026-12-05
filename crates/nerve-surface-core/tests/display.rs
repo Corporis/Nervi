@@ -2,6 +2,7 @@
 
 use nerve_surface_core::display::{
     activity_text, detail_activity, elapsed_label, elapsed_since, is_status_phrase,
+    seconds_until_label_changes,
 };
 use nerve_surface_core::frame::{JobView, WireTime};
 use serde_json::json;
@@ -85,8 +86,8 @@ fn elapsed_time_counts_from_the_end_of_an_ended_job_else_from_its_start() {
     assert_eq!(since(&fields("ended")), Some(at("2026-07-19T12:00:00Z")));
     assert_eq!(since(&fields("active")), Some(at("2026-07-19T11:00:00Z")));
 
-    // An ended job with no end, and a job with no start, fall back as Swift's
-    // `timeLabel` does: to the start, then to the last update.
+    // An ended job with no end, and a job with no start, fall back to the
+    // start, then to the last update.
     let no_end = job(json!({
         "id": "j", "lifecycle": "ended",
         "startedAt": "2026-07-19T11:00:00Z", "updatedAt": "2026-07-19T12:30:00Z"
@@ -108,4 +109,18 @@ fn elapsed_labels_climb_one_ladder_and_never_go_negative() {
     assert_eq!(elapsed_label(now + Duration::minutes(10), since), "10m");
     assert_eq!(elapsed_label(now + Duration::hours(3), since), "3h");
     assert_eq!(elapsed_label(now + Duration::days(2), since), "2d");
+}
+
+#[test]
+fn a_label_next_changes_on_its_own_unit() {
+    let since = job(json!({"id": "j", "updatedAt": "2026-07-19T12:00:00Z"}))
+        .updated_at
+        .unwrap();
+    let now = at("2026-07-19T12:00:00Z");
+    let wait = |after: Duration| seconds_until_label_changes(now + after, since);
+    assert_eq!(wait(Duration::seconds(-5)), 1);
+    assert_eq!(wait(Duration::seconds(30)), 1);
+    assert_eq!(wait(Duration::seconds(90)), 30, "2m at 120s");
+    assert_eq!(wait(Duration::minutes(90)), 1_800, "2h at 120m");
+    assert_eq!(wait(Duration::days(2)), 86_400);
 }

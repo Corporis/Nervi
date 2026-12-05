@@ -52,7 +52,7 @@ fn the_headline_survives_even_when_the_detail_cannot() {
 
 // ── The words ───────────────────────────────────────────────────────────────
 
-/// Swift's menu bar label says how many jobs are active, and nothing else.
+/// The menu bar label says how many jobs are active, and nothing else.
 #[test]
 fn the_mac_menu_bar_counts_active_jobs() {
     assert_eq!(render(3, None, Offline::No), "Nerve — 3 active jobs");

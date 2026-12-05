@@ -1,9 +1,8 @@
-import { EMPTY_NOTIFY, type Frame, type Job, type NotifyLease } from "../model/job";
+import { type Frame, type Job } from "../model/job";
 
 export interface StoreSnapshot {
   jobs: readonly Job[];
   connected: boolean;
-  notify: NotifyLease;
   summary: Record<string, unknown>;
   error?:string;
 }
@@ -17,12 +16,11 @@ export class JobStore {
   private error:string|undefined;
   private hubInstance:string|undefined;
   private revision=0;
-  private notify: NotifyLease = EMPTY_NOTIFY;
   private summary: Record<string, unknown> = {};
   private readonly listeners = new Set<Listener>();
 
   snapshot(): StoreSnapshot {
-    return { jobs: this.jobs, connected: this.connected, notify: this.notify, summary: this.summary,error:this.error };
+    return { jobs: this.jobs, connected: this.connected, summary: this.summary,error:this.error };
   }
 
   applyFrame(frame: Frame): boolean {
@@ -30,7 +28,6 @@ export class JobStore {
     this.hubInstance=frame.hubInstanceId;this.revision=frame.revision ?? 0;
     this.error=undefined;
     this.jobs = frame.jobs;
-    this.notify = frame.notify;
     this.summary = frame.summary ?? {};
     this.connected = true;
     this.emit();

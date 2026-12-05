@@ -52,6 +52,8 @@ impl Hub {
     /// never ends on its own — a surface that attaches in the instant the timer
     /// fires would otherwise keep a hub alive that has already decided to go.
     const DRAIN: Duration = Duration::from_secs(2);
+    /// Twice the tunnel watchers' poll: each has seen its stop by then.
+    const TUNNEL_STOP: Duration = Duration::from_millis(300);
 
     pub fn new() -> Self {
         Self
@@ -91,10 +93,15 @@ impl Hub {
         )
         .with_graceful_shutdown(stopping);
 
-        tokio::select! {
+        let result = tokio::select! {
             result = served => result.map_err(ServeError::Io),
             () = async move { drained.await; sleep(Self::DRAIN).await } => Ok(()),
-        }
+        };
+        tracing::info!("stopping");
+        hub.stop_connections();
+        // Long enough for every tunnel's watcher to see its stop and kill.
+        sleep(Self::TUNNEL_STOP).await;
+        result
     }
 
     /// Wire the collaborators the store needs: the real clock, this machine's

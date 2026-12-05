@@ -1,13 +1,13 @@
 //! The panel's colours, and the one place that decides light or dark.
 //!
-//! Swift draws the panel on a system material with semantic label colours.
-//! GPUI cannot ask AppKit for `NSColor.labelColor`, so these are the same
+//! The panel sits on a system material with semantic label colours. GPUI
+//! cannot ask AppKit for `NSColor.labelColor`, so these are those
 //! semantic roles at the values macOS documents for them: ink at an opacity
 //! over a translucent, blurred window. Increase Contrast and Reduce
 //! Transparency both turn the material opaque, and Increase Contrast also
 //! strengthens the ink.
 
-use gpui::{Rgba, Window, WindowAppearance, WindowBackgroundAppearance};
+use gpui::{App, Global, Rgba, Window, WindowAppearance, WindowBackgroundAppearance};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSString, NSUserDefaults};
 
@@ -21,6 +21,31 @@ pub(crate) fn is_dark(appearance: WindowAppearance) -> bool {
         appearance,
         WindowAppearance::Dark | WindowAppearance::VibrantDark
     )
+}
+
+/// What the theme reads from the system besides light or dark, read once per
+/// change rather than once per render.
+#[derive(Clone, Copy)]
+struct Environment {
+    display: Display,
+    accent: Option<isize>,
+}
+
+impl Global for Environment {}
+
+impl Environment {
+    fn read() -> Self {
+        Self {
+            display: Display::current(),
+            accent: saved_accent(),
+        }
+    }
+}
+
+/// The accessibility display options or the accent colour changed (or the
+/// app is starting): read them again.
+pub(crate) fn environment_changed(cx: &mut App) {
+    cx.set_global(Environment::read());
 }
 
 /// The accessibility display settings the panel follows.
@@ -53,10 +78,14 @@ impl Display {
     }
 }
 
-/// Ink opacities for one contrast level: label, secondary, tertiary, separator.
+/// Ink opacities for one contrast level: label, secondary, small text that
+/// must stay readable, tertiary, separator.
 struct Inks {
     label: f32,
     secondary: f32,
+    /// Small figures (timeline times) are read, not decoration: between
+    /// secondary and tertiary.
+    small: f32,
     tertiary: f32,
     separator: f32,
 }
@@ -65,12 +94,14 @@ const STANDARD_INKS: [Inks; 2] = [
     Inks {
         label: 0.85,
         secondary: 0.50,
+        small: 0.44,
         tertiary: 0.26,
         separator: 0.10,
     },
     Inks {
         label: 0.85,
         secondary: 0.55,
+        small: 0.45,
         tertiary: 0.25,
         separator: 0.12,
     },
@@ -78,12 +109,19 @@ const STANDARD_INKS: [Inks; 2] = [
 const HIGH_CONTRAST_INKS: Inks = Inks {
     label: 1.0,
     secondary: 0.75,
+    small: 0.70,
     tertiary: 0.55,
     separator: 0.35,
 };
-/// `[light, dark]` row hover fill, as Swift's `Color.primary.opacity`.
+/// `[light, dark]` fill of a chosen option: neutral, like hover, but
+/// stronger, so pointing at another option never looks like choosing it.
+const SELECTED: [f32; 2] = [0.11, 0.16];
+/// White text on an accent needs at least this contrast (WCAG's floor for
+/// large text and controls); below it the text turns dark.
+const MIN_ON_ACCENT_CONTRAST: f32 = 3.0;
+/// `[light, dark]` row hover fill, as an opacity of the primary ink.
 const HOVER: [f32; 2] = [0.055, 0.08];
-/// `[light, dark]` keyboard-focus fill, as Swift's accent opacity.
+/// `[light, dark]` keyboard-focus fill, as an opacity of the accent.
 const FOCUS: [f32; 2] = [0.14, 0.30];
 /// `[light, dark]` fill behind an open group's members.
 const GROUP_FILL: [f32; 2] = [0.03, 0.06];
@@ -108,17 +146,29 @@ pub(super) struct Theme {
     pub(super) hover: Rgba,
     /// The keyboard-focused row: the accent, distinct from hover.
     pub(super) focus: Rgba,
+    /// The chosen option of a picker, distinct from hover and from focus.
+    pub(super) selected: Rgba,
     pub(super) accent: Rgba,
+    /// Text drawn on the accent: dark on a light accent (yellow), else white.
+    pub(super) on_accent: Rgba,
+    /// Small figures that must stay readable, such as timeline times.
+    pub(super) timestamp: Rgba,
     pub(super) group_fill: Rgba,
     pub(super) danger: Rgba,
 }
 
 impl Theme {
-    pub(super) fn for_window(window: &Window) -> Self {
+    /// Light or dark from the window; the rest as last read by
+    /// [`environment_changed`].
+    pub(super) fn for_window(window: &Window, cx: &App) -> Self {
+        let environment = cx
+            .try_global::<Environment>()
+            .copied()
+            .unwrap_or_else(Environment::read);
         Self::new(
             is_dark(window.appearance()),
-            Display::current(),
-            saved_accent(),
+            environment.display,
+            environment.accent,
         )
     }
 
@@ -149,7 +199,10 @@ impl Theme {
                 a: FOCUS[side],
                 ..accent
             },
+            selected: ink(SELECTED[side]),
             accent,
+            on_accent: on(accent),
+            timestamp: ink(inks.small),
             group_fill: ink(GROUP_FILL[side]),
             danger: with_alpha(DANGER[side], 1.),
         }
@@ -190,6 +243,45 @@ fn accent_color(code: Option<isize>, dark: bool) -> Rgba {
         _ => [0x007aff, 0x0a84ff],
     };
     with_alpha(if dark { dark_value } else { light }, 1.)
+}
+
+/// Text that reads on `fill`: near-black on a light colour, white otherwise.
+pub(crate) fn on(fill: Rgba) -> Rgba {
+    let white = with_alpha(0xffffff, 1.);
+    if contrast(white, fill) >= MIN_ON_ACCENT_CONTRAST {
+        white
+    } else {
+        with_alpha(0x000000, 0.85)
+    }
+}
+
+/// WCAG relative luminance of an opaque colour.
+fn luminance(color: Rgba) -> f32 {
+    let linear = |channel: f32| {
+        if channel <= 0.040_45 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+/// `ink` laid over the opaque `ground`.
+fn over(ink: Rgba, ground: Rgba) -> Rgba {
+    let mix = |top: f32, bottom: f32| top * ink.a + bottom * (1. - ink.a);
+    Rgba {
+        r: mix(ink.r, ground.r),
+        g: mix(ink.g, ground.g),
+        b: mix(ink.b, ground.b),
+        a: 1.,
+    }
+}
+
+/// WCAG contrast ratio of `ink` (with its alpha) on the opaque `ground`.
+pub(crate) fn contrast(ink: Rgba, ground: Rgba) -> f32 {
+    let (a, b) = (luminance(over(ink, ground)), luminance(ground));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 pub(crate) fn with_alpha(hex: u32, alpha: f32) -> Rgba {
@@ -242,6 +334,81 @@ mod tests {
         assert_eq!(high.background.a, 1.);
         assert!(high.secondary.a > standard.secondary.a);
         assert!(high.rule.a > standard.rule.a);
+    }
+
+    #[test]
+    fn text_on_the_accent_stays_readable_on_yellow() {
+        let white = with_alpha(0xffffff, 1.);
+        assert_eq!(on(accent_color(None, false)), white, "blue takes white");
+        assert_ne!(
+            on(accent_color(Some(2), true)),
+            white,
+            "yellow takes dark text"
+        );
+        assert_eq!(
+            Theme::new(true, Display::default(), Some(2)).on_accent,
+            on(accent_color(Some(2), true))
+        );
+    }
+
+    /// Every accent macOS offers, light and dark: the text on it is white
+    /// where white reads, dark where it would not.
+    #[test]
+    fn text_on_every_accent_reaches_three_to_one() {
+        for code in [
+            None,
+            Some(-1),
+            Some(0),
+            Some(1),
+            Some(2),
+            Some(3),
+            Some(5),
+            Some(6),
+        ] {
+            for dark in [false, true] {
+                let accent = accent_color(code, dark);
+                let ratio = contrast(on(accent), accent);
+                assert!(ratio >= 3., "accent {code:?} dark={dark}: {ratio:.2}");
+            }
+        }
+        assert_eq!(on(accent_color(None, false)), with_alpha(0xffffff, 1.));
+    }
+
+    /// Criterion 6 of goal.md, computed: on the solid ground (Reduce
+    /// Transparency, and the material's own tint), text reads at WCAG AA,
+    /// secondary text and timestamps at 3:1; Increase Contrast lifts them
+    /// to 7:1 and 4.5:1.
+    #[test]
+    fn text_on_the_panel_meets_its_contrast_floor() {
+        for dark in [false, true] {
+            let standard = Theme::new(dark, Display::default(), None);
+            let ground = standard.surface;
+            assert!(contrast(standard.foreground, ground) >= 7.);
+            assert!(contrast(standard.secondary, ground) >= 3.);
+            assert!(contrast(standard.timestamp, ground) >= 3.);
+
+            let high = Theme::new(
+                dark,
+                Display {
+                    increase_contrast: true,
+                    ..Display::default()
+                },
+                None,
+            );
+            assert!(contrast(high.foreground, high.surface) >= 7.);
+            assert!(contrast(high.secondary, high.surface) >= 4.5);
+            assert!(contrast(high.timestamp, high.surface) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn small_figures_are_darker_than_tertiary_and_a_choice_is_not_a_hover() {
+        for dark in [false, true] {
+            let theme = Theme::new(dark, Display::default(), None);
+            assert!(theme.timestamp.a > theme.tertiary.a);
+            assert!(theme.timestamp.a < theme.secondary.a);
+            assert!(theme.selected.a > theme.hover.a);
+        }
     }
 
     #[test]

@@ -1,9 +1,8 @@
-//! Whether the rows are live: Swift's `connectionAvailable`, with its grace.
+//! Whether the rows are live, with a grace period.
 //!
 //! A stream that drops and reattaches within a few seconds is not news.
-//! Swift keeps calling the hub available until 8 s have passed since the
-//! last frame (`SubjectStore.hubUnavailable`); the preview does the same, from
-//! the moment the app saw the snapshot go offline. The app keeps that moment
+//! The hub counts as available until 8 s have passed since the app saw the
+//! snapshot go offline. The app keeps that moment
 //! in [`OfflineSince`], so the panel and the menu bar item agree on it.
 
 use std::time::{Duration, Instant};
@@ -30,11 +29,12 @@ pub(crate) fn lost(snapshot: &JobsSnapshot, offline_since: Option<Instant>, now:
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Connection {
-    /// No frame has arrived from any hub yet.
+    /// No frame has arrived from any hub yet, and the grace has not passed.
     Connecting,
     /// Live, or offline for less than [`GRACE`].
     Live,
-    /// Offline for longer: what is shown is the last received status.
+    /// Offline for longer, whether or not a hub ever answered: what is
+    /// shown, if anything, is the last received status.
     Lost,
 }
 
@@ -45,10 +45,10 @@ impl Connection {
         offline_since: Option<Instant>,
         now: Instant,
     ) -> Self {
-        if snapshot.hub_instance_id.is_empty() {
-            Self::Connecting
-        } else if lost(snapshot, offline_since, now) {
+        if lost(snapshot, offline_since, now) {
             Self::Lost
+        } else if snapshot.hub_instance_id.is_empty() {
+            Self::Connecting
         } else {
             Self::Live
         }
@@ -72,13 +72,6 @@ pub(crate) fn offline_since(
         (true, true) => previous,
     }
 }
-
-/// Whether this process has ever shown a job: "Connect your first agent"
-/// until it has, "No active conversations" after (Swift's `hasSeenJobs`).
-#[derive(Clone, Copy, Default)]
-pub(super) struct SeenJobs(pub(super) bool);
-
-impl Global for SeenJobs {}
 
 #[cfg(test)]
 mod tests {
@@ -110,8 +103,13 @@ mod tests {
         );
         assert_eq!(Connection::of(&down, None, now), Connection::Lost);
         assert_eq!(
-            Connection::of(&snapshot("", true), None, now),
+            Connection::of(&snapshot("", true), Some(now), now + GRACE / 2),
             Connection::Connecting
+        );
+        assert_eq!(
+            Connection::of(&snapshot("", true), Some(now), now + GRACE),
+            Connection::Lost,
+            "a hub that never answered stops saying Connecting after the grace"
         );
         assert_eq!(
             Connection::of(&snapshot("", false), None, now),

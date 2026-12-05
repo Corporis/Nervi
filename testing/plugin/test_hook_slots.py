@@ -6,7 +6,7 @@ import json
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 HOOKS = ROOT / "plugins" / "nerve" / "hooks"
 
 # Official event names. Claude omits WorktreeCreate/WorktreeRemove: a no-op

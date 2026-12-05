@@ -14,22 +14,22 @@ fn class(value: Value) -> StatusClass {
 
 // ── The enum itself ─────────────────────────────────────────────────────────
 
-// ── :39 / :40 — problem ─────────────────────────────────────────────────────
+// ── Problem ─────────────────────────────────────────────────────────────────
 
-/// `:39` runs before the lifecycle branches, so an ended failure is a problem
-/// rather than an inactive row.
+/// A failure is checked before the lifecycle branches, so an ended failure is
+/// a problem rather than an inactive row.
 #[test]
-fn test_line_39_beats_the_ended_lifecycle_branch() {
+fn test_a_failure_beats_the_ended_lifecycle_branch() {
     assert_eq!(
         class(json!({ "id": "a", "lifecycle": "ended", "outcome": "failure" })),
         StatusClass::Problem
     );
 }
 
-/// `:40` runs before `:68`, so an ended-but-successful row that stopped
-/// answering is still a problem.
+/// An unresponsive job is a problem before an ended one can be a success, so
+/// an ended-but-successful row that stopped answering is still a problem.
 #[test]
-fn test_line_40_beats_an_ended_success() {
+fn test_an_unresponsive_job_beats_an_ended_success() {
     assert_eq!(
         class(json!({
             "id": "a",
@@ -41,7 +41,7 @@ fn test_line_40_beats_an_ended_success() {
     );
 }
 
-// ── :43-:53 — elevated attention (>= suggested) ─────────────────────────────
+// ── Elevated attention (>= suggested) ───────────────────────────────────────
 
 #[test]
 fn test_busy_current_beats_stale_ask() {
@@ -57,7 +57,7 @@ fn test_busy_current_beats_stale_ask() {
 }
 
 #[test]
-fn test_line_49_required_attention_asking_for_input_is_attention() {
+fn test_required_attention_asking_for_input_is_attention() {
     assert_eq!(
         class(json!({
             "id": "a",
@@ -69,7 +69,7 @@ fn test_line_49_required_attention_asking_for_input_is_attention() {
 }
 
 #[test]
-fn test_line_53_elevated_attention_without_a_reason_is_attention() {
+fn test_elevated_attention_without_a_reason_is_attention() {
     assert_eq!(
         class(json!({
             "id": "a",
@@ -81,7 +81,7 @@ fn test_line_53_elevated_attention_without_a_reason_is_attention() {
 }
 
 #[test]
-fn test_line_43_every_wait_reason_at_required_is_waiting() {
+fn test_every_wait_reason_at_required_is_waiting() {
     for reason in [
         "resource",
         "dependency",
@@ -105,10 +105,10 @@ fn test_line_43_every_wait_reason_at_required_is_waiting() {
     }
 }
 
-// ── :56-:66 — informational attention ───────────────────────────────────────
+// ── Informational attention ─────────────────────────────────────────────────
 
 #[test]
-fn test_line_58_every_ask_reason_at_informational_is_attention() {
+fn test_every_ask_reason_at_informational_is_attention() {
     for reason in [
         "input",
         "approval",
@@ -131,7 +131,7 @@ fn test_line_58_every_ask_reason_at_informational_is_attention() {
 }
 
 #[test]
-fn test_line_48_a_wait_reason_at_informational_is_waiting() {
+fn test_a_wait_reason_at_informational_is_waiting() {
     assert_eq!(
         class(json!({
             "id": "a",
@@ -142,10 +142,10 @@ fn test_line_48_a_wait_reason_at_informational_is_waiting() {
     );
 }
 
-/// `:64` breaks out of the switch instead of returning, so an informational
-/// note nobody classified leaves the job exactly as busy as it was.
+/// An informational reason that is neither an ask nor a wait decides nothing,
+/// so a note nobody classified leaves the job exactly as busy as it was.
 #[test]
-fn test_line_64_an_unrecognised_informational_reason_falls_through_to_running() {
+fn test_an_unrecognised_informational_reason_falls_through_to_running() {
     assert_eq!(
         class(json!({
             "id": "a",
@@ -156,10 +156,10 @@ fn test_line_64_an_unrecognised_informational_reason_falls_through_to_running() 
     );
 }
 
-// ── :68-:74 — lifecycle ─────────────────────────────────────────────────────
+// ── Lifecycle ───────────────────────────────────────────────────────────────
 
 #[test]
-fn test_line_69_an_ended_success_is_success() {
+fn test_an_ended_success_is_success() {
     assert_eq!(
         class(json!({ "id": "a", "lifecycle": "ended", "outcome": "success" })),
         StatusClass::Success
@@ -167,7 +167,7 @@ fn test_line_69_an_ended_success_is_success() {
 }
 
 #[test]
-fn test_line_70_an_ended_job_without_an_outcome_is_inactive() {
+fn test_an_ended_job_without_an_outcome_is_inactive() {
     assert_eq!(
         class(json!({ "id": "a", "lifecycle": "ended" })),
         StatusClass::Inactive
@@ -175,7 +175,7 @@ fn test_line_70_an_ended_job_without_an_outcome_is_inactive() {
 }
 
 #[test]
-fn test_line_72_a_suspended_job_is_inactive() {
+fn test_a_suspended_job_is_inactive() {
     assert_eq!(
         class(json!({ "id": "a", "lifecycle": "suspended" })),
         StatusClass::Inactive
@@ -183,7 +183,7 @@ fn test_line_72_a_suspended_job_is_inactive() {
 }
 
 #[test]
-fn test_line_73_a_pending_job_is_waiting() {
+fn test_a_pending_job_is_waiting() {
     assert_eq!(
         class(json!({ "id": "a", "lifecycle": "pending" })),
         StatusClass::Waiting
@@ -191,7 +191,7 @@ fn test_line_73_a_pending_job_is_waiting() {
 }
 
 #[test]
-fn test_line_74_a_degraded_job_is_problem() {
+fn test_a_degraded_job_is_problem() {
     assert_eq!(
         class(json!({ "id": "a", "lifecycle": "active", "health": "degraded" })),
         StatusClass::Problem
@@ -201,17 +201,17 @@ fn test_line_74_a_degraded_job_is_problem() {
 /// An open session reporting a partial outcome is a monitor holding the
 /// stream: purple, not green (ended success) and not blue (still executing).
 #[test]
-fn test_line_77_an_open_job_with_a_partial_outcome_is_monitor() {
+fn test_an_open_job_with_a_partial_outcome_is_monitor() {
     assert_eq!(
         class(json!({ "id": "a", "lifecycle": "active", "outcome": "partial" })),
         StatusClass::Monitor
     );
 }
 
-// ── :81-:96 — current activity ──────────────────────────────────────────────
+// ── Current activity ────────────────────────────────────────────────────────
 
 #[test]
-fn test_line_84_shell_and_agent_activity_is_running() {
+fn test_shell_and_agent_activity_is_running() {
     for kind in ["subagent", "tool", "thinking", "info"] {
         assert_eq!(
             class(json!({
@@ -226,7 +226,7 @@ fn test_line_84_shell_and_agent_activity_is_running() {
 }
 
 #[test]
-fn test_line_86_an_open_monitor_is_monitor() {
+fn test_an_open_monitor_is_monitor() {
     assert_eq!(
         class(json!({
             "id": "a",
@@ -238,7 +238,7 @@ fn test_line_86_an_open_monitor_is_monitor() {
 }
 
 #[test]
-fn test_line_88_a_waiting_activity_is_waiting() {
+fn test_a_waiting_activity_is_waiting() {
     assert_eq!(
         class(json!({
             "id": "a",
@@ -252,7 +252,7 @@ fn test_line_88_a_waiting_activity_is_waiting() {
 /// A session that is open but has not taken a turn yet is Ready, never Running
 /// (`.claude/notes/notes.md` 2026-07-22 "SessionStart is starting/Ready").
 #[test]
-fn test_line_92_idle_starting_and_booting_are_inactive() {
+fn test_idle_starting_and_booting_are_inactive() {
     for kind in ["idle", "starting", "booting"] {
         assert_eq!(
             class(json!({
@@ -267,9 +267,9 @@ fn test_line_92_idle_starting_and_booting_are_inactive() {
 }
 
 /// `current.type` is producer vocabulary, not an enum: a spelling this table
-/// never heard of leaves an open job running (`:94` breaks, `:98` answers).
+/// never heard of leaves an open job running.
 #[test]
-fn test_line_94_an_unmodelled_current_type_leaves_an_open_job_running() {
+fn test_an_unmodelled_current_type_leaves_an_open_job_running() {
     assert_eq!(
         class(json!({
             "id": "a",

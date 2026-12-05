@@ -1,7 +1,7 @@
 //! Per-job observation log.
 //!
 //! Small on purpose: a panel detail strip, not a history product. Newest first,
-//! capped per job, and heartbeats never enter (`SubjectStore.swift:836`).
+//! capped per job, and heartbeats never enter.
 
 use std::collections::BTreeMap;
 

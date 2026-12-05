@@ -8,6 +8,7 @@
     "build": "rsbuild build",
     "preview": "rsbuild preview",
     "test": "rstest",
+    "typecheck": "tsc --noEmit",
     "test:watch": "rstest --watch"
   },
   "dependencies": {

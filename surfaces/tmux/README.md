@@ -19,7 +19,10 @@ cargo install --path crates/nerve-tmux-surface
 ```
 
 ```bash
-# ~/.tmux.conf — trampoline finds the helper and runs `nerve-tmux-surface install`
+# ~/.tmux.conf — with TPM (sources the repo-root nerve.tmux)
+set -g @plugin 'Roy-Kid/nerve'
+
+# or from a checkout — trampoline finds the helper and runs `nerve-tmux-surface install`
 run-shell ~/path/to/nerve/surfaces/tmux/nerve.tmux
 
 # or, if the helper is already on PATH:
@@ -47,7 +50,7 @@ run-shell "nerve-tmux-surface install"
 | `prefix + e` (closed) | Open sidebar, focused |
 | `prefix + e` (open, unfocused) | Focus sidebar |
 | `prefix + e` (open, focused) | Unfocus back to content pane |
-| `prefix + q` (sidebar focused) | Close sidebar |
+| `prefix + q` (sidebar focused) | Close sidebar (elsewhere it stays tmux's `display-panes`) |
 | `q` / `Esc` in sidebar | Unfocus (same as `prefix+e` while focused) |
 
 Typical flow: `prefix+e` opens beside you → `prefix+e` again to operate the

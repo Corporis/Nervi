@@ -66,8 +66,17 @@ pub fn session_id(payload: &Value) -> String {
     ) {
         return sid;
     }
-    let cwd = cwd(payload);
-    format!("anon-{}", cwd.len().wrapping_mul(1_000_003) % 10_000_000)
+    format!("anon-{:016x}", fnv1a(cwd(payload).as_bytes()))
+}
+
+/// FNV-1a, 64-bit: the same folder gives the same id in every hub build, and
+/// different folders practically never share one.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0100_0000_01b3;
+    bytes.iter().fold(OFFSET, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(PRIME)
+    })
 }
 
 pub fn cwd(payload: &Value) -> String {
@@ -177,5 +186,24 @@ pub fn skip_subagent_noise(producer: super::Producer, event: &str, payload: &Val
         )
         .is_some(),
         super::Producer::Claude | super::Producer::Codex => agent_id(payload).is_some(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_payload_without_a_session_is_known_by_its_whole_folder() {
+        let at = |cwd: &str| session_id(&json!({ "cwd": cwd }));
+        assert_eq!(at("/work/alpha"), at("/work/alpha"));
+        assert_ne!(
+            at("/work/alpha"),
+            at("/work/omega"),
+            "same length, other folder"
+        );
+        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     }
 }

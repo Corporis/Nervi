@@ -1,12 +1,11 @@
-//! The first-run coach, drawn in the panel: Swift's `FirstRunCoachView`, its
-//! five pages and its optional demo, sized to the panel instead of a
-//! 480×590 window.
+//! The first-run coach, drawn in the panel: five pages and an optional demo,
+//! sized to the panel.
 //!
 //! "Done" is `Preferences::has_completed_first_run`, the blob's flag; About's
 //! Show Welcome Tips clears it. Try Demo asks the hub to load its demo jobs
 //! (`POST /v1/demo`); that is display data, not agent control.
 
-use gpui::{Context, Div, FontWeight, Role, Stateful, div, prelude::*, px, rgb, svg};
+use gpui::{Context, Div, FontWeight, Role, Stateful, div, prelude::*, px, svg};
 
 use super::{Panel, empty::text_button, theme::Theme};
 use crate::{app::update_preferences, preferences::Preferences};
@@ -17,7 +16,6 @@ const ICON_SIZE: f32 = 28.;
 const BODY_WIDTH: f32 = 340.;
 const DOT: f32 = 6.;
 const CURRENT_DOT: f32 = 16.;
-const ON_ACCENT: u32 = 0xffffff;
 
 struct Page {
     title: &'static str,
@@ -25,7 +23,7 @@ struct Page {
     icon: &'static str,
 }
 
-/// Swift's pages, word for word.
+/// The coach's pages, in order.
 const PAGES: [Page; 5] = [
     Page {
         title: "All running signals, one place",
@@ -39,7 +37,7 @@ const PAGES: [Page; 5] = [
     },
     Page {
         title: "Status is one click away",
-        body: "Open Attention, Active, and Recent work from the menu bar. Select any row for details, activity, and actions.",
+        body: "Open Attention, Active, and Recent work from the menu bar. Click a row to go to its agent, or its arrow for details, activity, and actions.",
         icon: "group.svg",
     },
     Page {
@@ -95,7 +93,7 @@ fn actions(page: usize) -> (CoachAction, &'static [CoachAction]) {
         CoachAction::Back
     };
     let trailing: &'static [CoachAction] = if page >= LAST_PAGE {
-        &[CoachAction::Done, CoachAction::TryDemo]
+        &[CoachAction::TryDemo, CoachAction::Done]
     } else {
         &[CoachAction::Continue]
     };
@@ -103,7 +101,7 @@ fn actions(page: usize) -> (CoachAction, &'static [CoachAction]) {
 }
 
 /// What a key does in the coach: Return is the default action, and Escape
-/// skips from the first page (Swift's `cancelAction`).
+/// skips from the first page.
 fn key_action(page: usize, key: &str) -> Option<CoachAction> {
     match key {
         "enter" => actions(page).1.last().copied(),
@@ -134,7 +132,7 @@ impl Panel {
             CoachAction::Skip | CoachAction::Done => finish(cx),
             CoachAction::TryDemo => {
                 finish(cx);
-                self.request(DEMO_PATH, cx);
+                self.request(DEMO_PATH, None, cx);
             }
         }
         cx.notify();
@@ -194,7 +192,7 @@ impl Panel {
     }
 }
 
-/// Mark the first run done: the preview's own key, never the blob.
+/// Mark the first run done (`hasCompletedFirstRun` in the blob).
 fn finish(cx: &mut Context<Panel>) {
     update_preferences(cx, |prefs| prefs.has_completed_first_run = true);
 }
@@ -277,7 +275,7 @@ fn coach_button(action: CoachAction, primary: bool, theme: Theme) -> Stateful<Di
         button
             .bg(theme.accent)
             .border_color(theme.accent)
-            .text_color(rgb(ON_ACCENT))
+            .text_color(theme.on_accent)
             .hover(move |button| button.bg(theme.accent).opacity(0.9))
     } else {
         button
@@ -302,7 +300,7 @@ mod tests {
             actions(LAST_PAGE),
             (
                 CoachAction::Back,
-                &[CoachAction::Done, CoachAction::TryDemo][..]
+                &[CoachAction::TryDemo, CoachAction::Done][..]
             )
         );
     }
@@ -310,7 +308,11 @@ mod tests {
     #[test]
     fn return_takes_the_default_action_and_escape_skips_only_from_the_start() {
         assert_eq!(key_action(0, "enter"), Some(CoachAction::Continue));
-        assert_eq!(key_action(LAST_PAGE, "enter"), Some(CoachAction::TryDemo));
+        assert_eq!(
+            key_action(LAST_PAGE, "enter"),
+            Some(CoachAction::Done),
+            "Return finishes; the demo is a choice, not the default"
+        );
         assert_eq!(key_action(0, "escape"), Some(CoachAction::Skip));
         assert_eq!(key_action(1, "escape"), None);
         assert_eq!(key_action(0, "space"), None);

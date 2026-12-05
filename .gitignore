@@ -1,21 +1,6 @@
-# Xcode / local build
-Nerve/build/
-**/DerivedData/
-**/xcuserdata/
-**/*.xcuserstate
-**/*.moved-aside
-**/*.hmap
-**/*.ipa
-**/*.dSYM.zip
-**/*.dSYM
-
 # macOS
 .DS_Store
 **/.DS_Store
-
-# SwiftPM
-.build/
-.swiftpm/
 
 # Editor / agent
 .idea/
@@ -33,13 +18,9 @@ index/node_modules/
 index/dist/
 index/.rsbuild/
 
-# VS Code surface
-
 # Rust (cargo workspace)
 /target/
 
 # MCP browser artifacts (screenshots, traces)
 .playwright-mcp/
 **/.playwright-mcp/
-# check.py --job windows assembles the download here.
-/package/

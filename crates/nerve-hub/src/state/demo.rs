@@ -1,9 +1,8 @@
 //! The rows `POST /v1/demo` seeds.
 //!
-//! Ported value for value from `SubjectStore.swift:1039`: four open jobs on this
-//! machine, from a producer called `demo`, anchored to the store's clock. Ended
-//! rows are deliberately not demo'd — a closed session evicts immediately, so a
-//! demo one would vanish as fast as it appeared.
+//! Four open jobs on this machine, from a producer called `demo`, anchored to
+//! the store's clock. Ended rows are deliberately not demo'd — a closed session
+//! evicts immediately, so a demo one would vanish as fast as it appeared.
 
 use crate::model::{
     Attention, AttentionLevel, Current, Extensions, Health, Job, Lifecycle, LocationInfo,
@@ -120,7 +119,7 @@ impl DemoRows {
         job
     }
 
-    /// A row as `Job.make` would build it (`Subject.swift:154`): open, healthy,
+    /// A default row: open, healthy,
     /// unremarkable, with every date anchored `age_secs` before now.
     fn row(&self, id: &str, kind: &str, name: &str, age_secs: i64) -> Job {
         let born = self.at(age_secs);

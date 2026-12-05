@@ -1,6 +1,6 @@
-//! Picks up settings another process changed while this runs — an older
-//! Nerve still installed, or `defaults write`. Settings here applies its own
-//! writes at once (`app::settings_changed`).
+//! Picks up settings another process changed while this runs, such as
+//! `defaults write`. Settings here applies its own writes at once
+//! (`app::settings_changed`).
 //!
 //! Why a poll of the blob's bytes: `NSUserDefaultsDidChangeNotification`
 //! fires only for changes made in this process, and KVO cannot observe the

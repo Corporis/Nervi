@@ -1,13 +1,14 @@
 //! Hub job store — one SSE reader thread, many TUI readers.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread;
+use std::time::Duration;
 
 use crate::frame::{Frame, JobView};
 use crate::hub::Hub;
-use crate::launch::{DetachedSpawner, HttpHealth, HubLauncher};
+use crate::launch::{DetachedSpawner, HttpHealth, HubLauncher, Launch};
 use crate::locate::{FileProbe, HubLocator};
-use crate::notify::{NotificationPreferences, NotifyLease};
+use crate::notify::NotificationPreferences;
 use crate::stream::{Backoff, FrameSource, HubFrameSource};
 
 #[derive(Clone, Debug, Default)]
@@ -19,7 +20,32 @@ pub struct JobsSnapshot {
     pub error: Option<String>,
     pub machines: Vec<serde_json::Value>,
     pub offline: bool,
-    pub notify: NotifyLease,
+    /// Why no hub is serving, when the reader knows: what a surface can tell
+    /// the user beyond "offline". Cleared by the next frame.
+    pub problem: Option<HubProblem>,
+}
+
+/// Why the reader cannot reach a hub, in terms a surface can act on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HubProblem {
+    /// No `nerve-hub` was found and nothing serves the port.
+    Missing,
+    /// `nerve-hub ensure` failed; its own words (for example, the port is
+    /// held by another service).
+    Failed(String),
+    /// The hub that answered speaks another protocol version.
+    Incompatible,
+}
+
+impl HubProblem {
+    /// What a launch attempt says about the hub, if anything is wrong.
+    fn of_launch(launch: Launch, error: Option<&str>) -> Option<Self> {
+        match launch {
+            Launch::Missing => Some(Self::Missing),
+            Launch::Failed => Some(Self::Failed(error.unwrap_or_default().to_owned())),
+            Launch::AlreadyServing | Launch::Spawned => None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -28,12 +54,14 @@ pub struct JobsStore {
     instance_id: Arc<String>,
     notifications: Arc<Mutex<Vec<crate::frame::HubNotification>>>,
     preferences: Arc<Mutex<NotificationPreferences>>,
+    /// Set by [`JobsStore::retry_now`]; the reader's backoff wait ends on it.
+    retry: Arc<(Mutex<bool>, Condvar)>,
 }
 
 /// Whether a surface executes the notifications the hub routes to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notifications {
-    /// The surface raises what the hub sends it, so the hub may elect it.
+    /// The surface raises what the hub sends it, so the hub targets it.
     Deliver,
     /// The surface only draws. It never registers as an executor, so the hub
     /// can never route a notification to a connection that would drop it.
@@ -51,7 +79,32 @@ impl JobsStore {
             )),
             notifications: Arc::default(),
             preferences: Arc::new(Mutex::new(NotificationPreferences::default())),
+            retry: Arc::default(),
         }
+    }
+
+    /// End the reader's reconnect wait now: the user asked to retry.
+    pub fn retry_now(&self) {
+        let (requested, wake) = &*self.retry;
+        if let Ok(mut requested) = requested.lock() {
+            *requested = true;
+            wake.notify_all();
+        }
+    }
+
+    /// Sleep for `delay`, or less when [`JobsStore::retry_now`] is called;
+    /// `true` when a retry cut it short.
+    fn wait_for_retry(&self, delay: Duration) -> bool {
+        let (requested, wake) = &*self.retry;
+        let Ok(guard) = requested.lock() else {
+            thread::sleep(delay);
+            return false;
+        };
+        let Ok((mut guard, _)) = wake.wait_timeout_while(guard, delay, |requested| !*requested)
+        else {
+            return false;
+        };
+        std::mem::take(&mut *guard)
     }
 
     /// Share the current snapshot. Readers get an `Arc`, not a deep copy of
@@ -73,6 +126,9 @@ impl JobsStore {
         let frame = match Frame::decode(&raw) {
             Ok(frame) => frame,
             Err(error) => {
+                if error.is_incompatible() {
+                    self.set_problem(Some(HubProblem::Incompatible));
+                }
                 self.set_error(error.to_string());
                 return;
             }
@@ -100,8 +156,8 @@ impl JobsStore {
                 revision: frame.revision,
                 error: None,
                 machines: frame.machines,
-                notify: frame.notify,
                 offline: false,
+                problem: None,
             });
         }
     }
@@ -110,8 +166,7 @@ impl JobsStore {
     ///
     /// Never merged: a frame is the authoritative full list, which is exactly
     /// what makes a dropped connection cost nothing. Also how a surface's tests
-    /// seed a store without a hub. The notify lease is left as it was, so a
-    /// test that only cares about jobs does not have to invent one.
+    /// seed a store without a hub.
     #[cfg(feature = "testkit")]
     pub fn set_jobs(&self, jobs: Vec<JobView>) {
         if let Ok(mut guard) = self.inner.write() {
@@ -122,8 +177,8 @@ impl JobsStore {
                 revision: guard.revision,
                 error: guard.error.clone(),
                 machines: guard.machines.clone(),
-                notify: guard.notify.clone(),
                 offline: false,
+                problem: None,
             });
         }
     }
@@ -132,14 +187,20 @@ impl JobsStore {
         std::mem::take(&mut *self.notifications.lock().unwrap())
     }
     /// Tell the hub what this delivering surface notifies for, once per change.
+    ///
+    /// Before the reader has attached, the hub may not be up yet; the reader
+    /// sends the latest preferences on every attach, so a miss then is
+    /// expected and only logged at debug level.
     pub fn configure_notifications(&self, value: NotificationPreferences) {
         let mut preferences = self.preferences.lock().unwrap();
         if *preferences == value {
             return;
         }
         *preferences = value.clone();
+        let snapshot = self.snapshot();
+        let attached = !snapshot.offline && !snapshot.hub_instance_id.is_empty();
         let instance_id = Arc::clone(&self.instance_id);
-        std::thread::spawn(move || put_preferences(&instance_id, &value));
+        std::thread::spawn(move || put_preferences(&instance_id, &value, attached));
     }
     pub fn notification_result(&self, id: String, delivered: bool) {
         std::thread::spawn(move || {
@@ -160,6 +221,16 @@ impl JobsStore {
             *guard = Arc::new(next);
         }
     }
+    fn set_problem(&self, problem: Option<HubProblem>) {
+        if let Ok(mut guard) = self.inner.write() {
+            if guard.problem == problem {
+                return;
+            }
+            let mut next = (**guard).clone();
+            next.problem = problem;
+            *guard = Arc::new(next);
+        }
+    }
     fn set_offline(&self) {
         if let Ok(mut guard) = self.inner.write() {
             if guard.offline {
@@ -172,8 +243,8 @@ impl JobsStore {
                 revision: guard.revision,
                 error: guard.error.clone(),
                 machines: guard.machines.clone(),
-                notify: guard.notify.clone(),
                 offline: true,
+                problem: guard.problem.clone(),
             });
         }
     }
@@ -181,9 +252,8 @@ impl JobsStore {
     /// Attach to the hub forever, on a thread of its own, and call
     /// `on_update` after every change so the surface's loop can wake.
     ///
-    /// `stream_path` names which surface is asking. The hub logs it and ranks
-    /// it when it elects a notification owner and picks delivery targets
-    /// (`PREFER` in `crates/nerve-hub/src/lifecycle/notify.rs`).
+    /// `stream_path` names which surface is asking; the hub logs it and lists
+    /// it in `/v1/health`.
     /// `notifications` is the surface's promise about delivering what the hub
     /// routes to it. The stream is what the surface sees through, so the
     /// thread outlives any window.
@@ -206,10 +276,14 @@ impl JobsStore {
                     tracing::error!(%error,"hub ensure failed");
                     self.set_error(error.clone());
                 }
+                self.set_problem(HubProblem::of_launch(
+                    launch,
+                    launcher.last_error.as_deref(),
+                ));
                 tracing::debug!(?launch, path = stream_path.as_str(), "hub launch");
                 if notifications == Notifications::Deliver {
                     let preferences = self.preferences.lock().unwrap().clone();
-                    put_preferences(&self.instance_id, &preferences);
+                    put_preferences(&self.instance_id, &preferences, true);
                 }
                 self.fetch_from_hub();
                 on_update();
@@ -217,7 +291,9 @@ impl JobsStore {
                     tracing::warn!(?error, path = stream_path.as_str(), "stream open failed");
                     self.set_offline();
                     on_update();
-                    thread::sleep(backoff.fail());
+                    if self.wait_for_retry(backoff.fail()) {
+                        backoff.reset();
+                    }
                     continue;
                 }
                 tracing::info!(path = stream_path.as_str(), "stream attached");
@@ -253,7 +329,10 @@ impl JobsStore {
                 }
                 let delay = backoff.fail();
                 tracing::debug!(?delay, "reconnect");
-                thread::sleep(delay);
+                if self.wait_for_retry(delay) {
+                    tracing::info!("reconnect requested");
+                    backoff.reset();
+                }
             }
         })
     }
@@ -270,11 +349,16 @@ pub fn reader_path(stream_path: &str, instance_id: &str, notifications: Notifica
     }
 }
 
-/// `PUT /v1/clients/{id}`. A failure is logged; the next attach sends it again.
-fn put_preferences(instance_id: &str, preferences: &NotificationPreferences) {
+/// `PUT /v1/clients/{id}`. A failure is logged — as a warning only when the
+/// hub was `expected` to answer; the next attach sends it again either way.
+fn put_preferences(instance_id: &str, preferences: &NotificationPreferences, expected: bool) {
     let path = format!("/v1/clients/{instance_id}");
     if let Err(error) = Hub::loopback().send_json(&path, reqwest::Method::PUT, preferences) {
-        tracing::warn!(%error, path, "notification preferences not sent");
+        if expected {
+            tracing::warn!(%error, path, "notification preferences not sent");
+        } else {
+            tracing::debug!(%error, path, "notification preferences wait for the stream");
+        }
     }
 }
 
@@ -286,7 +370,39 @@ impl Default for JobsStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{Notifications, reader_path};
+    use std::time::{Duration, Instant};
+
+    use super::{HubProblem, JobsStore, Launch, Notifications, reader_path};
+
+    #[test]
+    fn a_launch_names_the_problem_only_when_no_hub_can_serve() {
+        assert_eq!(
+            HubProblem::of_launch(Launch::Missing, None),
+            Some(HubProblem::Missing)
+        );
+        assert_eq!(
+            HubProblem::of_launch(Launch::Failed, Some("port 17890 is occupied")),
+            Some(HubProblem::Failed("port 17890 is occupied".into()))
+        );
+        assert_eq!(HubProblem::of_launch(Launch::AlreadyServing, None), None);
+        assert_eq!(HubProblem::of_launch(Launch::Spawned, None), None);
+    }
+
+    #[test]
+    fn a_retry_cuts_the_reconnect_wait_short_once() {
+        let store = JobsStore::new();
+        let waiting = store.clone();
+        let started = Instant::now();
+        let waiter = std::thread::spawn(move || waiting.wait_for_retry(Duration::from_secs(30)));
+        std::thread::sleep(Duration::from_millis(50));
+        store.retry_now();
+        assert!(waiter.join().unwrap(), "the retry ended the wait");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(
+            !store.wait_for_retry(Duration::from_millis(10)),
+            "a retry is consumed by the wait it ended"
+        );
+    }
 
     #[test]
     fn only_a_delivering_surface_asks_the_hub_for_notifications() {

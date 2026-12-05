@@ -25,14 +25,14 @@ const ROW_HEIGHT: f32 = 30.;
 pub(super) const SLOT_SIZE: f32 = 28.;
 pub(super) const ICON_SIZE: f32 = 14.;
 const DOT_SIZE: f32 = 14.;
-const CHEVRON_SIZE: f32 = 12.;
+const GROUP_MARK_SIZE: f32 = 12.;
 const ROOT_INDENT: f32 = 12.;
-/// Swift indents a subtask 14 points per level.
+/// A subtask sits 14 points further in than a root.
 const MEMBER_INDENT: f32 = 26.;
-/// Where the separator starts: past the dot slot.
-const RULE_INSET: f32 = 36.;
+/// The space between a row's slots and columns.
+const ROW_GAP: f32 = 8.;
 const MONOSPACE: &str = "Menlo";
-/// Swift draws the tree marker on a child row as `arrow.turn.down.right`.
+/// The tree marker on a child row.
 const CHILD_MARKER: &str = "↳";
 
 /// The colour of a status dot or count on this background.
@@ -114,24 +114,33 @@ fn expand_hint(group: bool, open: bool) -> &'static str {
 }
 
 impl Panel {
+    /// `open_column`: some visible row has a quick Open, so every row keeps
+    /// its slot and the columns before it line up.
     pub(super) fn row(
         &self,
         job: &JobView,
         member: bool,
+        open_column: bool,
         now: OffsetDateTime,
         theme: Theme,
         cx: &Context<Self>,
     ) -> Div {
         div()
             .when(member, |row| row.bg(theme.group_fill))
-            .child(self.row_line(job, member, now, theme, cx))
-            .child(div().ml(px(RULE_INSET)).h(px(0.5)).bg(theme.rule))
+            .child(self.row_line(job, member, open_column, now, theme, cx))
+            .child(
+                div()
+                    .ml(px(text_inset(job, member)))
+                    .h(px(0.5))
+                    .bg(theme.rule),
+            )
     }
 
     fn row_line(
         &self,
         job: &JobView,
         member: bool,
+        open_column: bool,
         now: OffsetDateTime,
         theme: Theme,
         cx: &Context<Self>,
@@ -155,18 +164,27 @@ impl Panel {
             .when(!focused, |row| row.hover(move |row| row.bg(theme.hover)))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(ROW_GAP))
             .h(px(ROW_HEIGHT))
             .pl(px(if member { MEMBER_INDENT } else { ROOT_INDENT }))
             .pr(px(12.))
             .children(tree_marker(job, member, open, theme))
-            .child(status_dot(&id, StatusClass::of(job), color, theme))
-            .child(self.columns(job, cells, theme, cx))
+            .child(status_dot(&id, job, color, theme))
+            .child(
+                self.columns(job, cells, theme, cx)
+                    .when(job.extensions.hub.source_offline(), |columns| {
+                        columns.opacity(OFFLINE_OPACITY)
+                    }),
+            )
             .child(self.details_toggle(job, open, theme, cx))
-            .children(self.quick_open(job, theme, cx))
+            .children(
+                self.quick_open(job, theme, cx)
+                    .map(IntoElement::into_any_element)
+                    .or_else(|| open_column.then(|| slot().into_any_element())),
+            )
     }
 
-    /// The columns are one button: clicking them opens the job (Swift `onJump`).
+    /// The columns are one button: clicking them opens the job.
     fn columns(
         &self,
         job: &JobView,
@@ -182,14 +200,16 @@ impl Panel {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(ROW_GAP))
             .cursor_pointer()
-            .tooltip(tip(title))
+            .tooltip(tip(format!("{title} (⏎)")))
             .on_click(self.row_action(job, RowAction::Open, cx))
-            .children(cells.into_iter().filter_map(|(column, text)| {
-                let skip = matches!(column, Column::Activity) && text.is_empty();
-                (!skip).then(|| cell(&id, column, text, theme))
-            }))
+            // An empty cell keeps its width, so every row's columns line up.
+            .children(
+                cells
+                    .into_iter()
+                    .map(|(column, text)| cell(&id, column, text, theme)),
+            )
     }
 
     fn details_toggle(
@@ -207,19 +227,15 @@ impl Panel {
             "Details",
             theme,
         )
-        .tooltip(tip(expand_hint(is_group(job), open)))
+        .tooltip(tip(format!("{} (Space)", expand_hint(is_group(job), open))))
         .aria_expanded(open)
         .on_click(cx.listener(move |panel, _, _, cx| panel.toggle_details(toggled.clone(), cx)))
     }
 
     /// Only a job that needs attention spends a column on Open, and only
-    /// when it declares one (Swift `openAction`).
+    /// when it declares one.
     fn quick_open(&self, job: &JobView, theme: Theme, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        let declares_open = job
-            .actions
-            .iter()
-            .any(|action| RowAction::from_kind(&action.kind) == Some(RowAction::Open));
-        if StatusClass::of(job) != StatusClass::Attention || !declares_open {
+        if !has_quick_open(job) {
             return None;
         }
         let title = hook::open_title(job, cx);
@@ -230,7 +246,7 @@ impl Panel {
                 title.clone(),
                 theme,
             )
-            .tooltip(tip(title))
+            .tooltip(tip(format!("{title} (⏎)")))
             .on_click(self.row_action(job, RowAction::Open, cx)),
         )
     }
@@ -247,7 +263,34 @@ impl Panel {
     }
 }
 
-/// The disclosure chevron on a group, `↳` on a child, nothing on a leaf.
+/// Whether `job`'s row carries a quick Open: it needs attention and declares
+/// Open.
+pub(super) fn has_quick_open(job: &JobView) -> bool {
+    StatusClass::of(job) == StatusClass::Attention
+        && job
+            .actions
+            .iter()
+            .any(|action| RowAction::from_kind(&action.kind) == Some(RowAction::Open))
+}
+
+/// How strongly a row whose machine dropped off is drawn: its status is the
+/// last one received, not live.
+const OFFLINE_OPACITY: f32 = 0.55;
+
+/// Where a row's first column starts: past its indent, tree marker and dot.
+/// The separator under it and its details start there too.
+pub(super) fn text_inset(job: &JobView, member: bool) -> f32 {
+    let indent = if member { MEMBER_INDENT } else { ROOT_INDENT };
+    let marker = if member || is_group(job) {
+        SLOT_SIZE + ROW_GAP
+    } else {
+        0.
+    };
+    indent + marker + SLOT_SIZE + ROW_GAP
+}
+
+/// A stack mark on a group, `↳` on a child, nothing on a leaf. The group's
+/// one chevron is its details toggle.
 fn tree_marker(job: &JobView, member: bool, open: bool, theme: Theme) -> Option<Div> {
     let marker = if member {
         slot()
@@ -257,9 +300,13 @@ fn tree_marker(job: &JobView, member: bool, open: bool, theme: Theme) -> Option<
     } else if is_group(job) {
         slot().child(
             svg()
-                .path(if open { "down.svg" } else { "right.svg" })
-                .size(px(CHEVRON_SIZE))
-                .text_color(theme.tertiary),
+                .path("group.svg")
+                .size(px(GROUP_MARK_SIZE))
+                .text_color(if open {
+                    theme.secondary
+                } else {
+                    theme.tertiary
+                }),
         )
     } else {
         return None;
@@ -276,7 +323,15 @@ fn slot() -> Div {
         .justify_center()
 }
 
-fn status_dot(row: &SharedString, status: StatusClass, color: Rgba, theme: Theme) -> Stateful<Div> {
+/// The status dot. A job whose machine dropped off keeps its colour, faded,
+/// and says why in its hover text (the hub's label: "Running · Offline").
+fn status_dot(row: &SharedString, job: &JobView, color: Rgba, theme: Theme) -> Stateful<Div> {
+    let offline = job.extensions.hub.source_offline();
+    let title: SharedString = if offline && !status_label(job).is_empty() {
+        status_label(job).to_owned().into()
+    } else {
+        StatusClass::of(job).title().into()
+    };
     div()
         .id(SharedString::from(format!("{row}#status")))
         .size(px(SLOT_SIZE))
@@ -284,19 +339,20 @@ fn status_dot(row: &SharedString, status: StatusClass, color: Rgba, theme: Theme
         .flex()
         .items_center()
         .justify_center()
-        .aria_label(status.title())
-        .tooltip(tip(status.title()))
+        .aria_label(title.clone())
+        .tooltip(tip(title))
         .child(
             div()
                 .size(px(DOT_SIZE))
                 .rounded_full()
                 .bg(color)
                 .border(px(0.5))
-                .border_color(theme.rule),
+                .border_color(theme.rule)
+                .when(offline, |dot| dot.opacity(OFFLINE_OPACITY)),
         )
 }
 
-/// A borderless 28-point icon control, Swift's `PanelIconButton`.
+/// A borderless 28-point icon control.
 pub(super) fn icon_button(
     id: impl Into<SharedString>,
     icon: &'static str,
@@ -313,8 +369,10 @@ pub(super) fn icon_button(
         .flex()
         .items_center()
         .justify_center()
+        .tab_index(0)
         .cursor_pointer()
         .hover(move |button| button.bg(theme.hover))
+        .focus_visible(move |button| button.bg(theme.focus))
         .child(
             svg()
                 .path(icon)
@@ -365,6 +423,31 @@ mod tests {
             (Column::Updated, "5m".to_owned()),
         ];
         assert_eq!(accessibility_label(&job, &cells), "Running, nerve, 5m");
+    }
+
+    #[test]
+    fn rules_and_details_start_where_the_row_s_text_starts() {
+        let leaf = testkit::job(json!({"id": "a"}));
+        let group = testkit::job(json!({"id": "g", "extensions": {"role": "group"}}));
+        let member =
+            testkit::job(json!({"id": "m", "extensions": {"role": "member", "groupId": "g"}}));
+        assert_eq!(text_inset(&leaf, false), 48.);
+        assert_eq!(text_inset(&group, false), 84.);
+        assert_eq!(text_inset(&member, true), 98.);
+    }
+
+    #[test]
+    fn only_an_attention_row_that_declares_open_has_a_quick_open() {
+        let open = json!([{"id": "open", "title": "Open", "kind": "open", "state": "available"}]);
+        let asking = testkit::job(json!({
+            "id": "a", "attention": {"level": "urgent", "reason": "input"}, "actions": open
+        }));
+        let running = testkit::job(json!({"id": "r", "actions": open}));
+        let silent =
+            testkit::job(json!({"id": "s", "attention": {"level": "urgent", "reason": "input"}}));
+        assert!(has_quick_open(&asking));
+        assert!(!has_quick_open(&running));
+        assert!(!has_quick_open(&silent));
     }
 
     #[test]

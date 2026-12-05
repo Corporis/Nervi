@@ -8,7 +8,10 @@
   "entrypoint": "web/index.html",
   "ageRating": "4+",
   "link": "https://github.com/Roy-Kid/Nerve",
-  "permissions": ["network", "storage.plugin"],
+  "permissions": [
+    "network",
+    "storage.plugin"
+  ],
   "networkURLs": [
     "http://127.0.0.1:17890/v1/stream?surface=tether",
     "http://127.0.0.1:17890/v1/stream?surface=tether&instanceId=tether&notifications=true",
@@ -18,10 +21,14 @@
     "http://127.0.0.1:17890/v1/clear"
   ],
   "settingsURL": "nerve://settings",
-  "standaloneStatusPanel": true,
   "contributions": [
-    {"kind": "panel", "id": "panel/jobs"},
-    {"kind": "statusBar", "id": "status/jobs"},
-    {"kind": "tabIndicator", "id": "tabs/jobs"}
+    {
+      "kind": "statusBar",
+      "id": "status/jobs"
+    },
+    {
+      "kind": "tabIndicator",
+      "id": "tabs/jobs"
+    }
   ]
 }

@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use crate::frame::JobView;
-use crate::open::{OpenPlan, Reach, copy_text, landing, log_plan};
+use crate::open::{OpenPlan, Reach, TerminalTab, copy_text, landing, log_plan};
 
 /// The only things a row does. Every one is local.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,13 +24,15 @@ pub enum RowAction {
 impl RowAction {
     /// The row action a declared job action kind stands for, if any.
     ///
-    /// `cancel`, `reject`, `approve`, `submit_input`, every `custom.*` and
-    /// anything unknown map to `None`: a surface never acts on them.
+    /// Exact match: kinds are protocol constants (`open`, `focus`,
+    /// `copy_summary`, `open_logs`). `cancel`, `reject`, `approve`,
+    /// `submit_input`, every `custom.*` and anything unknown map to `None`: a
+    /// surface never acts on them.
     pub fn from_kind(kind: &str) -> Option<Self> {
-        match kind.trim().to_ascii_lowercase().as_str() {
-            "open" | "focus" | "open_url" | "openurl" => Some(Self::Open),
-            "copy" | "copy_summary" | "copysummary" => Some(Self::Copy),
-            "open_logs" | "openlogs" => Some(Self::Log),
+        match kind {
+            "open" | "focus" => Some(Self::Open),
+            "copy_summary" => Some(Self::Copy),
+            "open_logs" => Some(Self::Log),
             _ => None,
         }
     }
@@ -57,9 +59,9 @@ pub trait ShellOpener {
     fn reach(&self) -> Reach {
         Reach::default()
     }
-    /// Bring the terminal tab on `device` forward; `false` when none is open.
+    /// Bring `tab` forward; `false` when none is open.
     /// Only called when [`Self::reach`] offers terminal tabs.
-    fn focus_terminal(&self, _device: &str) -> bool {
+    fn focus_terminal(&self, _tab: &TerminalTab) -> bool {
         false
     }
 }
@@ -93,8 +95,8 @@ pub fn perform(
 
 fn open(job: &JobView, opener: &dyn ShellOpener, clipboard: &mut dyn Clipboard) -> Outcome {
     let landing = landing(job, opener.reach());
-    if let Some(device) = &landing.terminal
-        && opener.focus_terminal(device)
+    if let Some(tab) = &landing.terminal
+        && opener.focus_terminal(tab)
     {
         return outcome(true, "Opened terminal", true);
     }
@@ -197,8 +199,8 @@ impl ShellOpener for RecordingOpener {
         self.reach
     }
 
-    fn focus_terminal(&self, device: &str) -> bool {
-        self.record(format!("terminal:{device}"));
+    fn focus_terminal(&self, tab: &TerminalTab) -> bool {
+        self.record(format!("terminal:{}", tab.device));
         !self.no_terminals
     }
 }

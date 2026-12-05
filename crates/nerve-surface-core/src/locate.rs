@@ -55,6 +55,7 @@ pub struct HubLocator<P: BinaryProbe> {
     probe: P,
     home: PathBuf,
     fixed: Vec<PathBuf>,
+    first: Option<PathBuf>,
     fallback: Option<PathBuf>,
 }
 
@@ -74,6 +75,7 @@ impl<P: BinaryProbe> HubLocator<P> {
             probe,
             home: home.into(),
             fixed,
+            first: None,
             fallback: None,
         }
     }
@@ -81,8 +83,8 @@ impl<P: BinaryProbe> HubLocator<P> {
     /// Also look in `directory`, after everything else has missed.
     ///
     /// For a binary that ships with a surface but must never outrank an
-    /// installed one — the GPUI preview bundles a debug hub inside `target/`,
-    /// which the next build deletes.
+    /// installed one — a dev build of the macOS app bundles a debug hub
+    /// inside `target/`, which the next build deletes.
     pub fn with_fallback(self, directory: impl Into<PathBuf>) -> Self {
         Self {
             fallback: Some(directory.into()),
@@ -90,8 +92,26 @@ impl<P: BinaryProbe> HubLocator<P> {
         }
     }
 
+    /// Look in `directory` before anywhere else.
+    ///
+    /// For a binary that ships with an installed surface: a release
+    /// `Nerve.app` carries the hub of its own release, which must not lose
+    /// to an older `cargo install` left on the machine.
+    pub fn with_first(self, directory: impl Into<PathBuf>) -> Self {
+        Self {
+            first: Some(directory.into()),
+            ..self
+        }
+    }
+
     /// The hub binary, or `None` when nothing is installed.
     pub fn locate(&self) -> Option<PathBuf> {
+        if let Some(first) = &self.first {
+            let candidate = first.join(BINARY);
+            if self.probe.is_executable(&candidate) {
+                return Some(candidate);
+            }
+        }
         for directory in &self.fixed {
             let candidate = directory.join(BINARY);
             if self.probe.is_executable(&candidate) {

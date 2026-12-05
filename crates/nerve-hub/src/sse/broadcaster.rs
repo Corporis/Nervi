@@ -114,15 +114,13 @@ impl Broadcaster {
     pub fn join(&self) -> (broadcast::Receiver<Arc<str>>, Arc<str>) {
         let store = self.store();
         let receiver = self.frames.subscribe();
-        let notify = self.roster.lease();
-        (receiver, Arc::from(Frame::connect(&store, notify).render()))
+        (receiver, Arc::from(Frame::connect(&store).render()))
     }
 
     /// The authoritative set, taking nothing from the departed buffer — what a
     /// subscriber that fell too far behind is resynchronised with.
     pub fn resync(&self) -> Arc<str> {
-        let notify = self.roster.lease();
-        Arc::from(Frame::connect(&self.store(), notify).render())
+        Arc::from(Frame::connect(&self.store()).render())
     }
 
     /// Coalesce changes into frames until the runtime drops this task.
@@ -147,13 +145,12 @@ impl Broadcaster {
         // schedules the next frame instead of being folded into a frame that
         // may already have passed it.
         self.changes.take();
-        let notify = self.roster.lease();
-        let mut frame = Frame::published(&mut store, notify).value();
-        let notifications = self.notifications.lock().unwrap().evaluate_frame(
-            &frame["jobs"],
-            &frame["departed"],
-            &self.roster,
-        );
+        let mut frame = Frame::published(&mut store).value();
+        let notifications = self
+            .notifications
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .evaluate_frame(&frame["jobs"], &frame["departed"], &self.roster);
         frame["notifications"] = serde_json::json!(notifications);
         let frame: Arc<str> = Arc::from(frame.to_string());
         // No subscriber is not an error: a hub with no surface attached still

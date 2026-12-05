@@ -1,9 +1,8 @@
 //! The route table, and the one thing its handlers share.
 //!
-//! One row per `(method, path)` pair of the Swift server it replaced, legacy
-//! aliases included. Swift routed on the tuple, so a known path with the wrong
-//! method lands in the same `default` case as an unknown path: both fallbacks
-//! below are therefore the same handler, and both answer 404 with the literal.
+//! One row per `(method, path)` pair. A known path with the wrong method is as
+//! unknown as an unknown path: both fallbacks below are the same handler, and
+//! both answer 404 with the literal.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -17,7 +16,7 @@ use crate::lifecycle::SurfaceRoster;
 use crate::sse::ChangeSignal;
 use crate::state::JobStore;
 
-use super::{actions, admin, guard, ingest};
+use super::{admin, guard, ingest};
 
 /// Exclusive access to the hub's single write point, and the one thing a
 /// handler has to say after it writes.
@@ -32,6 +31,8 @@ pub struct HubState {
     changes: ChangeSignal,
     roster: SurfaceRoster,
     pub(super) machines: crate::federation::Machines,
+    /// Raised by `POST /v1/shutdown`; the runtime stops when it reads true.
+    pub(super) stop: tokio::sync::watch::Sender<bool>,
 }
 
 impl HubState {
@@ -69,11 +70,18 @@ impl HubState {
             roster,
             machines,
             slots: Arc::new(Mutex::new(SlotMap::new())),
+            stop: tokio::sync::watch::Sender::new(false),
         }
     }
 
     pub fn with_slots(mut self, slots: Arc<Mutex<SlotMap>>) -> Self {
         self.slots = slots;
+        self
+    }
+
+    /// Share the runtime's stop switch, so `POST /v1/shutdown` ends it.
+    pub fn with_stop(mut self, stop: tokio::sync::watch::Sender<bool>) -> Self {
+        self.stop = stop;
         self
     }
 
@@ -110,9 +118,6 @@ impl HubState {
 pub fn router(state: HubState) -> Router {
     Router::new()
         .route("/v1/health", get(admin::health))
-        // Legacy aliases, kept for producers that predate the `/v1` prefix and
-        // the subject → job rename.
-        .route("/health", get(admin::health))
         .route("/v1/jobs", get(admin::jobs))
         .route("/v1/frame", get(admin::frame))
         .route("/v1/focus/remote", post(admin::remote_focus))
@@ -131,16 +136,13 @@ pub fn router(state: HubState) -> Router {
             "/v1/machines/{id}/disconnect",
             post(admin::disconnect_machine),
         )
-        .route("/v1/subjects", get(admin::jobs))
-        .route("/v1/snapshot", post(ingest::snapshot))
-        .route("/v1/events", post(ingest::events))
+        .route("/v1/snapshot", post(ingest::envelope))
+        .route("/v1/events", post(ingest::envelope))
         .route("/v1/hook", post(super::hook::ingest))
-        .route("/v1/actions/pending", get(actions::pending))
-        .route("/v1/actions/result", post(actions::result))
         .route("/v1/refresh", post(admin::refresh))
         .route("/v1/demo", post(admin::demo))
         .route("/v1/clear", post(admin::clear))
-        .route("/v1/notify", get(admin::notify).put(admin::put_notify))
+        .route("/v1/shutdown", post(admin::shutdown))
         // `POST /v1/actions/invoke` is deliberately absent: invoking an action
         // is an NSWorkspace side effect and belongs to a surface. It falls
         // through here like any other unknown path.
@@ -148,18 +150,16 @@ pub fn router(state: HubState) -> Router {
         .method_not_allowed_fallback(not_found)
         .with_state(state)
         // Applied inside-out: the size ceiling sits closest to the handlers,
-        // the peer guard runs before a byte of body is read, and the CORS
-        // header wraps every answer — the guards' rejections included.
+        // and both who-may-ask guards run before a byte of body is read.
         .layer(middleware::from_fn(guard::limit_body))
+        .layer(middleware::from_fn(guard::same_machine_only))
         .layer(middleware::from_fn(guard::loopback_only))
-        .layer(middleware::from_fn(guard::allow_any_origin))
 }
 
 /// Unknown path and unsupported method alike.
 ///
-/// Shared with the stream router, which owes the same answer: Swift routes on
-/// the `(method, path)` tuple, so `POST /v1/stream` is as unknown to it as
-/// `POST /v1/nowhere`.
+/// Shared with the stream router, which owes the same answer: `POST /v1/stream`
+/// is as unknown as `POST /v1/nowhere`.
 pub(super) async fn not_found() -> (StatusCode, Json<Value>) {
     (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" })))
 }

@@ -1,20 +1,14 @@
 import { Languages } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
 import { locales } from '../i18n/messages';
 import { useLocale } from '../i18n/locale';
 import { cn } from '../lib/utils';
 
 export function LanguageToggle() {
   const { locale, setLocale, t } = useLocale();
-  const location = useLocation();
-  const navigate = useNavigate();
   const current = locales.find((l) => l.id === locale) ?? locales[0];
 
   const chooseLocale = (next: typeof locale) => {
     setLocale(next);
-    if (location.pathname.startsWith('/tmux/')) {
-      navigate(`/tmux/${next}`);
-    }
   };
 
   return (

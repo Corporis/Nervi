@@ -2,7 +2,7 @@
 //!
 //! The two state transitions a single event can cause: patch a job that exists,
 //! or seed the one it refers to. Both produce a **new** job value — the store
-//! decides whether to keep it (`SubjectStore.swift:782` / `:461`).
+//! decides whether to keep it.
 
 use crate::model::{
     Attention, Event, EventKind, Extensions, Health, Job, Lifecycle, ProducerInfo, Progress,
@@ -73,7 +73,7 @@ impl Job {
     /// The job an event opens when its `jobId` is unknown.
     ///
     /// Every anchor comes from the event's own timestamp, so a replayed event
-    /// rebuilds the same row (`SubjectStore.swift:464`).
+    /// rebuilds the same row.
     pub(crate) fn opened_by(event: &Event, machine_alias: &str) -> Job {
         let alias = event
             .alias

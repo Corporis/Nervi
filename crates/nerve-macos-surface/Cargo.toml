@@ -14,7 +14,7 @@ nerve-surface-core = { path = "../nerve-surface-core" }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSAppleEventDescriptor", "NSAppleScript", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFormatter", "NSNotification", "NSOperation", "NSString", "NSTimeZone", "NSURL", "NSUserDefaults", "NSValue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFormatter", "NSNotification", "NSOperation", "NSString", "NSTimeZone", "NSURL", "NSUserDefaults", "NSValue"] }
 # OS notifications: the version the lock already carries for objc2 0.6.
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 serde = { version = "1", features = ["derive"] }
@@ -22,15 +22,19 @@ serde_json = "1"
 time = "0.3"
 tracing = "0.1"
 tray-icon = { version = "0.25.1", default-features = false }
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }
+global-hotkey = "0.11.0"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # Hub-projected job fixtures for the panel list tests.
 nerve-surface-core = { path = "../nerve-surface-core", features = ["testkit"] }
+# `TestAppContext`, for the row-action threading test.
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false, features = ["test-support"] }
 
 # The workspace forbids `unsafe`. A notification delegate, block observers,
-# NSAppleScript and writing the settings blob need a little, so this crate
+# writing the settings blob and the login item need a little, so this crate
 # restates the workspace lint as `deny` and allows `unsafe_code` only in the
 # modules that call them (`notifications::center`, `observers`,
-# `terminal_tab`, `settings_blob`), with SAFETY notes.
+# `settings_blob`, `login_item`), with SAFETY notes.
 [lints.rust]
 unsafe_code = "deny"

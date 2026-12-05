@@ -1,9 +1,6 @@
 use nerve_hub::{
-    lifecycle::roster::ClientPreferences,
-    lifecycle::{NotifyPolicy, SurfaceRoster},
-    notification::Notifications,
-    projection::project_json,
-    sse::ChangeSignal,
+    lifecycle::SurfaceRoster, lifecycle::roster::ClientPreferences, notification::Notifications,
+    projection::project_json, sse::ChangeSignal,
 };
 use serde_json::json;
 fn preferences(enabled: bool) -> ClientPreferences {
@@ -15,28 +12,29 @@ fn ask(level: &str) -> serde_json::Value {
     )])
 }
 #[test]
-fn one_instance_wins_and_reconnect_does_not_replay() {
+fn every_enabled_instance_is_told_and_reconnect_does_not_replay() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
-    roster.configure_client("first".into(), preferences(true));
-    roster.configure_client("second".into(), preferences(true));
-    let first = roster.subscribe_client("macos", "first", true);
-    let _second = roster.subscribe_client("macos", "second", true);
+    roster.configure_client("mac".into(), preferences(true));
+    roster.configure_client("tether".into(), preferences(true));
+    roster.configure_client("code".into(), preferences(true));
+    let mac = roster.subscribe_client("macos", "mac", true);
+    let _tether = roster.subscribe_client("tether", "tether", true);
+    let _code = roster.subscribe_client("vscode", "code", true);
     let mut policy = Notifications::default();
     let events = policy.evaluate(&ask("suggested"), &roster);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0]["target"], "first");
+    let targets: Vec<_> = events.iter().map(|event| event["target"].clone()).collect();
+    assert_eq!(targets, [json!("code"), json!("mac"), json!("tether")]);
     assert!(policy.evaluate(&ask("suggested"), &roster).is_empty());
-    drop(first);
-    let _first = roster.subscribe_client("macos", "first", true);
+    drop(mac);
+    let _mac = roster.subscribe_client("macos", "mac", true);
     assert!(policy.evaluate(&ask("suggested"), &roster).is_empty());
-    assert_eq!(policy.evaluate(&ask("required"), &roster).len(), 1);
+    assert_eq!(policy.evaluate(&ask("required"), &roster).len(), 3);
     assert!(policy.evaluate(&ask("suggested"), &roster).is_empty());
     assert!(policy.evaluate(&ask("required"), &roster).is_empty());
 }
 #[test]
 fn all_targets_capable_enabled_instances_only_and_wait_is_silent() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
-    roster.set_policy(NotifyPolicy::All);
     roster.configure_client("a".into(), preferences(true));
     roster.configure_client("b".into(), preferences(false));
     roster.configure_client("c".into(), preferences(true));
@@ -54,7 +52,6 @@ fn all_targets_capable_enabled_instances_only_and_wait_is_silent() {
 #[test]
 fn repeated_connections_share_one_executor_and_dedupe_expires_only_after_a_new_transition() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
-    roster.set_policy(NotifyPolicy::All);
     roster.configure_client("same".into(), preferences(true));
     let first = roster.subscribe_client("vscode", "same", true);
     let _overlap = roster.subscribe_client("vscode", "same", true);
@@ -95,7 +92,6 @@ fn repeated_connections_share_one_executor_and_dedupe_expires_only_after_a_new_t
 #[test]
 fn all_delivers_to_distinct_enabled_instances_and_terminal_success_is_hub_filtered() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
-    roster.set_policy(NotifyPolicy::All);
     for id in ["a", "b"] {
         roster.configure_client(id.into(), preferences(true));
     }
@@ -131,7 +127,7 @@ fn undelivered_ask_is_retried_when_a_client_becomes_eligible() {
 }
 
 #[test]
-fn tether_notifies_without_a_preference_put_and_loses_to_macos() {
+fn tether_notifies_without_a_preference_put_and_alongside_macos() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
     let _tether = roster.subscribe_client("tether", "tether", true);
     let mut policy = Notifications::default();
@@ -145,8 +141,8 @@ fn tether_notifies_without_a_preference_put_and_loses_to_macos() {
     let _mac = roster.subscribe_client("macos", "mac", true);
     let mut policy = Notifications::default();
     let events = policy.evaluate(&ask("required"), &roster);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0]["target"], "mac");
+    let targets: Vec<_> = events.iter().map(|event| event["target"].clone()).collect();
+    assert_eq!(targets, [json!("mac"), json!("tether")]);
 }
 
 fn turn(current: &str, started: &str) -> serde_json::Value {
@@ -159,7 +155,6 @@ fn turn(current: &str, started: &str) -> serde_json::Value {
 #[test]
 fn turn_complete_fires_once_per_turn_only_for_surfaces_that_ask() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
-    roster.set_policy(NotifyPolicy::All);
     roster.configure_client(
         "asks".into(),
         serde_json::from_value(json!({"enabled":true,"turnComplete":true})).unwrap(),
@@ -207,18 +202,33 @@ fn turn_complete_fires_once_per_turn_only_for_surfaces_that_ask() {
 }
 
 #[test]
-fn the_lease_names_only_connections_that_deliver() {
+fn executors_name_only_connections_that_deliver() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
     let _preview = roster.subscribe_client("macos", "preview", false);
     let _sidebar = roster.subscribe_client("tmux", "sidebar", false);
-    let lease = roster.lease();
-    assert_eq!(lease.watchers, 2);
-    assert!(lease.surfaces.is_empty());
-    assert_eq!(lease.owner, None);
+    assert_eq!(roster.watchers(), 2);
+    assert!(roster.executors().is_empty());
 
     let _editor = roster.subscribe_client("vscode", "editor", true);
-    let lease = roster.lease();
-    assert_eq!(lease.watchers, 3);
-    assert_eq!(lease.surfaces, ["vscode"]);
-    assert_eq!(lease.owner.as_deref(), Some("vscode"));
+    let _tether = roster.subscribe_client("Tether", "tether", true);
+    assert_eq!(roster.watchers(), 4);
+    assert_eq!(roster.executors(), ["tether", "vscode"]);
+}
+
+#[test]
+fn old_launches_preferences_are_let_go_but_live_and_new_ones_stay() {
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    roster.configure_client("live".into(), preferences(false));
+    let _live = roster.subscribe_client("macos", "live", true);
+    for launch in 0..80 {
+        roster.configure_client(format!("old-{launch}"), preferences(true));
+    }
+    // Written past the cap, before its stream connects.
+    roster.configure_client("late".into(), preferences(false));
+    let _late = roster.subscribe_client("tether", "late", true);
+    let mut policy = Notifications::default();
+    assert!(
+        policy.evaluate(&ask("required"), &roster).is_empty(),
+        "both kept their own switch off rather than falling back to on"
+    );
 }

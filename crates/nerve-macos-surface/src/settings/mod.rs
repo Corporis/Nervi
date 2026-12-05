@@ -13,7 +13,11 @@ mod notifications;
 mod stored;
 mod theme;
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeSet,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, ElementId, FocusHandle, FontWeight, Global,
@@ -27,7 +31,7 @@ use serde_json::Value;
 
 use self::{
     controls::{BODY, FOOTNOTE, icon},
-    machines::Machine,
+    machines::{Health, Machine},
     stored::Stored,
     theme::Theme,
 };
@@ -47,7 +51,7 @@ const COLUMN: f32 = 600.;
 const COLUMN_INSET: f32 = 20.;
 const GROUP_GAP: f32 = 22.;
 const BADGE: f32 = 22.;
-/// How often the Machines page asks the hub again, as the old Settings did.
+/// How often the Machines page asks the hub again while it shows.
 const MACHINE_POLL: Duration = Duration::from_secs(3);
 /// A click on a pop-up that a click outside its menu just closed only closes it.
 const REOPEN_GUARD: Duration = Duration::from_millis(250);
@@ -113,12 +117,31 @@ pub(crate) struct SettingsWindow {
     color: Option<StatusClass>,
     machines: Option<Result<Vec<Machine>, String>>,
     discovering: bool,
+    /// Machines whose switch was flipped and whose request has not come back.
+    switching: BTreeSet<String>,
+    /// Why the hub refused the last Machines request, until the next one works.
+    hub_error: Option<String>,
+    /// Why macOS refused the last Open at Login change.
+    login_error: Option<String>,
+    /// The hub's health, read when About opens.
+    health: Option<Result<Health, String>>,
+    /// About's Copy Diagnostics just copied.
+    diagnostics_copied: bool,
     poll: Option<Task<()>>,
 }
 
 struct Open(WindowHandle<SettingsWindow>);
 
 impl Global for Open {}
+
+/// Bring Settings forward on `section`.
+pub(crate) fn show_section(cx: &mut App, section: Section) {
+    show(cx);
+    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
+        // Gone again already is as good as shown.
+        let _ = handle.update(cx, |this, _, cx| this.choose(section, cx));
+    }
+}
 
 /// Bring Settings forward, opening it if it is not open.
 pub(crate) fn show(cx: &mut App) {
@@ -161,10 +184,43 @@ pub(crate) fn show(cx: &mut App) {
     }
 }
 
-/// Redraw Settings, if it is open, after the hub or the blob changed.
+/// The blob as last read: parsed once per change, not once per render.
+struct Blob(Rc<Stored>);
+
+impl Global for Blob {}
+
+/// The blob, read now if it has not been yet.
+fn stored(cx: &mut App) -> Rc<Stored> {
+    if let Some(blob) = cx.try_global::<Blob>() {
+        return Rc::clone(&blob.0);
+    }
+    let stored = Rc::new(Stored::read());
+    cx.set_global(Blob(Rc::clone(&stored)));
+    stored
+}
+
+/// The blob changed, here or in another process: read it again and redraw.
+pub(crate) fn reload(cx: &mut App) {
+    cx.set_global(Blob(Rc::new(Stored::read())));
+    refresh(cx);
+}
+
+/// Redraw Settings, if it is open (gone is as good as redrawn).
 pub(crate) fn refresh(cx: &mut App) {
     if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
         let _ = handle.update(cx, |_, _, cx| cx.notify());
+    }
+}
+
+/// The hub sent a frame: only the Notifications page shows anything of it
+/// (the producers it has seen).
+pub(crate) fn snapshot_changed(cx: &mut App) {
+    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
+        let _ = handle.update(cx, |this, _, cx| {
+            if this.section == Section::Notifications {
+                cx.notify();
+            }
+        });
     }
 }
 
@@ -180,6 +236,11 @@ impl SettingsWindow {
             color: None,
             machines: None,
             discovering: false,
+            switching: BTreeSet::new(),
+            hub_error: None,
+            login_error: None,
+            health: None,
+            diagnostics_copied: false,
             poll: None,
         }
     }
@@ -199,7 +260,26 @@ impl SettingsWindow {
         if section == Section::Machines {
             self.poll_machines(cx);
         }
+        if section == Section::About {
+            self.read_health(cx);
+        }
+        self.diagnostics_copied = false;
         cx.notify();
+    }
+
+    /// Ask the hub how it is, for About.
+    fn read_health(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let health = cx
+                .background_executor()
+                .spawn(async { machines::health() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.health = Some(health);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn toggle_menu(&mut self, id: &'static str, cx: &mut Context<Self>) {
@@ -251,10 +331,12 @@ impl SettingsWindow {
         }));
     }
 
-    /// Run `request` against the hub, then show the machines as they are.
+    /// Run `request` against the hub, then show the machines as they are,
+    /// and why the hub refused, if it did. `machine` is the switch it flips.
     fn ask_hub(
         &mut self,
         what: &'static str,
+        machine: Option<String>,
         request: impl FnOnce() -> Result<(), String> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -272,6 +354,10 @@ impl SettingsWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.discovering = false;
+                if let Some(machine) = &machine {
+                    this.switching.remove(machine);
+                }
+                this.hub_error = result.err().map(|error| refusal(what, &error));
                 this.machines = Some(list);
                 cx.notify();
             });
@@ -282,21 +368,24 @@ impl SettingsWindow {
     fn discover(&mut self, cx: &mut Context<Self>) {
         self.discovering = true;
         cx.notify();
-        self.ask_hub("discover machines", machines::discover, cx);
+        self.ask_hub("read ~/.ssh/config", None, machines::discover, cx);
     }
 
     fn set_enabled(&mut self, machine: Machine, enabled: bool, cx: &mut Context<Self>) {
+        if !self.switching.insert(machine.id.clone()) {
+            return;
+        }
+        cx.notify();
+        let id = machine.id.clone();
+        let what = if enabled {
+            "connect to the host"
+        } else {
+            "disconnect the host"
+        };
         self.ask_hub(
-            "switch a machine",
+            what,
+            Some(id),
             move || machines::set_enabled(&machine, enabled),
-            cx,
-        );
-    }
-
-    fn set_notify_policy(&mut self, single: bool, cx: &mut Context<Self>) {
-        self.ask_hub(
-            "set the notify policy",
-            move || machines::set_notify_policy(single),
             cx,
         );
     }
@@ -310,6 +399,9 @@ impl SettingsWindow {
                 self.menu = None;
                 cx.notify();
             }
+            // An open pop-up's items are the next Tab stops: arrows walk them.
+            "up" if self.menu.is_some() => window.focus_prev(cx),
+            "down" if self.menu.is_some() => window.focus_next(cx),
             "w" if keystroke.modifiers.platform => window.remove_window(),
             "up" | "down" if self.focus.is_focused(window) => {
                 let at = Section::ALL
@@ -346,7 +438,9 @@ impl SettingsWindow {
                 .rounded(px(7.))
                 .cursor_pointer()
                 .when(chosen && keyboard, |row| {
-                    row.bg(theme.accent).text_color(gpui::white())
+                    // Dark on a light accent (yellow, orange, green).
+                    row.bg(theme.accent)
+                        .text_color(crate::panel::theme::on(theme.accent))
                 })
                 .when(chosen && !keyboard, |row| row.bg(theme.selection))
                 .child(
@@ -419,7 +513,7 @@ impl SettingsWindow {
 
     fn page(&mut self, theme: Theme, dark: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let prefs = *cx.global::<Preferences>();
-        let stored = Stored::read();
+        let stored = stored(cx);
         let groups = match self.section {
             Section::General => {
                 let reduce_motion =
@@ -429,19 +523,24 @@ impl SettingsWindow {
             Section::Appearance => general::appearance(self, prefs, &stored, dark, theme, cx),
             Section::Notifications => {
                 let snapshot = crate::app::snapshot(cx);
-                notifications::notifications(self, &stored, &snapshot, theme, cx)
+                notifications::notifications(&stored, &snapshot, theme, cx)
             }
             Section::Machines => {
                 self.poll_machines(cx);
                 hosts::machines(self, theme, cx)
             }
-            Section::About => return hosts::about(theme, cx),
+            Section::About => return hosts::about(self, theme, cx),
         };
         groups
             .into_iter()
             .map(|group| group.render(theme))
             .collect()
     }
+}
+
+/// A refused Machines request, in words: what was asked, then the hub's reply.
+fn refusal(what: &str, error: &str) -> String {
+    format!("Could not {what}: {error}")
 }
 
 impl Render for SettingsWindow {
@@ -483,7 +582,10 @@ impl Render for SettingsWindow {
                     )
                     .child(
                         div()
-                            .id("detail")
+                            // One scroll position per page: a new page starts at its top.
+                            .id(ElementId::Name(
+                                format!("detail-{}", self.section.title()).into(),
+                            ))
                             .flex_1()
                             .min_h(px(0.))
                             .overflow_y_scroll()

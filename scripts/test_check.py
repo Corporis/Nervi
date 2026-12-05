@@ -64,9 +64,9 @@ class ParityTests(unittest.TestCase):
 
     def test_a_job_name_and_its_run_lines_are_read(self):
         text = "on:\n  push:\njobs:\n  macos:\n    steps:\n      - run: python3 scripts/check.py --job macos\n" \
-               "      - name: x\n        run: |\n          echo a\n          echo b\n  windows:\n    steps: []\n"
+               "      - name: x\n        run: |\n          echo a\n          echo b\n  linux:\n    steps: []\n"
         self.assertEqual(workflow_runs(text), {"macos": ["python3 scripts/check.py --job macos", "echo a\necho b"],
-                                               "windows": []})
+                                               "linux": []})
 
 
 if __name__ == "__main__":

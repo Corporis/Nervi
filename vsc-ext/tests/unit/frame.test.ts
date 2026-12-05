@@ -13,7 +13,6 @@ suite("frame", () => {
     assert.equal(frame.jobs[0]?.id, "a");
     assert.equal(frame.departed.length, 1);
     assert.equal(frame.departed[0]?.id, "b");
-    assert.equal(frame.notify.policy, "single");
   });
 
   test("drops rows without id rather than refusing the frame", () => {

@@ -1,14 +1,18 @@
-//! Hub-owned client registrations, notification capabilities and policy.
+//! Hub-owned client registrations and notification capabilities.
+//!
+//! Every connection that registered as a notification executor
+//! (`notifications=true`) and whose instance preferences accept an event is a
+//! target: the hub broadcasts. Each instance's own switches, filters, quiet
+//! hours and mutes decide what it shows.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::sse::ChangeSignal;
 
-use super::notify::{NotifyLease, NotifyPolicy, surface_label};
 use super::refcount::{Presence, Subscription, Watchers};
 
-/// Live surface connections plus the notify policy.
+/// Live surface connections and the notification preferences they sent.
 #[derive(Clone)]
 pub struct SurfaceRoster {
     presence: Presence,
@@ -18,18 +22,19 @@ pub struct SurfaceRoster {
 }
 
 struct Inner {
-    policy: NotifyPolicy,
     clients: HashMap<u64, Client>,
     preferences: HashMap<String, ClientPreferences>,
 }
 
 impl SurfaceRoster {
-    /// Nobody watching, default [`NotifyPolicy::Single`].
+    /// More instances' preferences than this, and the disconnected ones go.
+    const KEPT_PREFERENCES: usize = 64;
+
+    /// Nobody watching.
     pub fn new(changes: ChangeSignal) -> Self {
         Self {
             presence: Presence::new(),
             inner: Arc::new(Mutex::new(Inner {
-                policy: NotifyPolicy::Single,
                 clients: HashMap::new(),
                 preferences: HashMap::new(),
             })),
@@ -56,9 +61,8 @@ impl SurfaceRoster {
     pub fn subscribe_client(&self, surface: &str, instance: &str, capable: bool) -> RosterGuard {
         let label = surface_label(Some(surface));
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let others = {
+        {
             let mut inner = self.lock();
-            let others = inner.clients.len();
             let instance = if instance.is_empty() {
                 format!("connection-{id}")
             } else {
@@ -72,15 +76,12 @@ impl SurfaceRoster {
                     capable,
                 },
             );
-            others
-        };
+        }
         let subscription = self.presence.subscribe();
-        // The first incapable watcher already has its jobs on the connect
-        // frame. Raising there republishes ~150 ms later and steals the next
-        // frame from tests that expect a job write. A capable watcher is
-        // different: connect frames carry no notifications, so an Ask that
-        // arrived with nobody eligible still needs one published frame.
-        if others > 0 || capable {
+        // A draw-only watcher has everything on its connect frame. An
+        // executor does not: connect frames carry no notifications, so an Ask
+        // that arrived with nobody eligible still needs one published frame.
+        if capable {
             self.changes.raise();
         }
         RosterGuard {
@@ -88,51 +89,51 @@ impl SurfaceRoster {
             id,
             label,
             inner: Arc::clone(&self.inner),
-            changes: self.changes.clone(),
         }
     }
 
-    /// The lease the next frame (and `/v1/health`) should carry.
-    ///
-    /// `watchers` counts every connection. `surfaces` and the owner come from
-    /// the executors only — the connections [`Self::targets`] may pick — so
-    /// Settings never names a draw-only surface as the one that notifies.
-    pub fn lease(&self) -> NotifyLease {
-        let inner = self.lock();
-        let watchers = inner.clients.len();
-        let surfaces: Vec<String> = inner
+    /// Every open connection, executor or not.
+    pub fn watchers(&self) -> usize {
+        self.lock().clients.len()
+    }
+
+    /// The labels of the connections that deliver notifications, sorted and
+    /// without repeats.
+    pub fn executors(&self) -> Vec<String> {
+        let mut labels: Vec<String> = self
+            .lock()
             .clients
             .values()
             .filter(|client| client.capable)
             .map(|client| client.surface.clone())
             .collect();
-        NotifyLease::from_connections(inner.policy, watchers, surfaces)
+        labels.sort_unstable();
+        labels.dedup();
+        labels
     }
 
-    /// Replace the policy. Returns `true` when it actually changed, so the
-    /// caller can decide whether to publish a frame.
-    pub fn set_policy(&self, policy: NotifyPolicy) -> bool {
-        let mut inner = self.lock();
-        if inner.policy == policy {
-            return false;
-        }
-        inner.policy = policy;
-        drop(inner);
-        self.changes.raise();
-        true
-    }
-
-    pub fn policy(&self) -> NotifyPolicy {
-        self.lock().policy
-    }
-
+    /// Keep `preferences` for the surface instance `id`. Every launch of a
+    /// surface is a new instance, so past [`Self::KEPT_PREFERENCES`] the
+    /// entries of instances with no connection are let go.
     pub fn configure_client(&self, id: String, preferences: ClientPreferences) {
         let changed = {
             let mut inner = self.lock();
             if inner.preferences.get(&id) == Some(&preferences) {
                 false
             } else {
-                inner.preferences.insert(id, preferences);
+                inner.preferences.insert(id.clone(), preferences);
+                if inner.preferences.len() > Self::KEPT_PREFERENCES {
+                    let Inner {
+                        clients,
+                        preferences,
+                    } = &mut *inner;
+                    // The instance just written stays: it may not have
+                    // connected its stream yet.
+                    preferences.retain(|instance, _| {
+                        *instance == id
+                            || clients.values().any(|client| &client.instance == instance)
+                    });
+                }
                 true
             }
         };
@@ -223,27 +224,16 @@ impl SurfaceRoster {
                 let producer = job["producer"]["id"].as_str().unwrap_or("");
                 let project = job["context"]["project"].as_str().unwrap_or("");
                 let workspace = job["context"]["workspace"].as_str().unwrap_or("");
-                !p.muted_sources.iter().any(|s| s == producer)
+                !p.muted_producers.iter().any(|s| s == producer)
                     && !p
                         .muted_projects
                         .iter()
                         .any(|s| s == project || s == workspace)
             })
             .collect();
-        clients.sort_by_key(|(id, client)| {
-            (
-                super::notify::PREFER
-                    .iter()
-                    .position(|s| *s == client.surface)
-                    .unwrap_or(super::notify::PREFER.len()),
-                &client.instance,
-                **id,
-            )
-        });
+        // One delivery per instance: its oldest open connection.
+        clients.sort_by_key(|(id, client)| (&client.instance, **id));
         clients.dedup_by(|a, b| a.1.instance == b.1.instance);
-        if inner.policy == NotifyPolicy::Single {
-            clients.truncate(1);
-        }
         clients
             .into_iter()
             .map(|(id, c)| {
@@ -274,7 +264,6 @@ pub struct RosterGuard {
     id: u64,
     label: String,
     inner: Arc<Mutex<Inner>>,
-    changes: ChangeSignal,
 }
 
 impl RosterGuard {
@@ -290,13 +279,20 @@ impl Drop for RosterGuard {
             inner.clients.len()
         };
         tracing::info!(surface = self.label.as_str(), remaining, "surface detached");
-        // Count first, then the frame: a surface that just left must not
-        // still be the notify owner on the frame this raise schedules.
         drop(self.subscription.take());
-        if remaining > 0 {
-            self.changes.raise();
-        }
     }
+}
+
+/// Normalise `?surface=` into a roster label: empty, missing and
+/// whitespace-only become `anonymous`, and case is folded.
+fn surface_label(raw: Option<&str>) -> String {
+    let trimmed = raw.map(str::trim).unwrap_or("");
+    if trimmed.is_empty() {
+        return "anonymous".to_string();
+    }
+    let mut label = trimmed.to_ascii_lowercase();
+    label.truncate(64);
+    label
 }
 
 struct Client {
@@ -337,7 +333,7 @@ pub struct ClientPreferences {
     #[serde(default = "yes")]
     pub urgent: bool,
     #[serde(default)]
-    pub muted_sources: Vec<String>,
+    pub muted_producers: Vec<String>,
     #[serde(default)]
     pub muted_projects: Vec<String>,
 }

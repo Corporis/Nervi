@@ -130,12 +130,12 @@ while round < cap {
     let scan_prompt = "You are auditing /Users/roykid/work/Nerve. Use read_file and grep. Do not edit files. ";
     scan_prompt += "Read these before you conclude: crates/nerve-hub/src/state/reaper.rs, crates/nerve-platform/src/pid/mod.rs, ";
     scan_prompt += "crates/nerve-hub/src/hook/build.rs, plugins/nerve/hooks/nerve.js (agentPid), ";
-    scan_prompt += "surfaces/tether/web/panel.js, surfaces/tether/web/model.js, crates/nerve-macos-surface/src/panel/list.rs. ";
+    scan_prompt += "surfaces/tether/web/background.js, surfaces/tether/web/model.js, crates/nerve-macos-surface/src/panel/list.rs. ";
     scan_prompt += "Report at most 5 behavior gaps that are still true in the current files. ";
     scan_prompt += "A gap is in scope only when a user of the macOS status panel or the Tether panel can observe it, or when POST /v1/refresh fails to drop a local job whose producer process is gone. ";
     scan_prompt += "Required check: refresh reaps with kill(pid, 0) only. A recycled pid and a row with no extensions.pid both survive. If that is still the code, report it as severity high. ";
     scan_prompt += "Do not report Reduce Motion stopping the Tether lamp. That is intentional. ";
-    scan_prompt += "Do not report Windows, VS Code, or tmux wording differences. Do not propose new features. ";
+    scan_prompt += "Do not report VS Code or tmux wording differences. Do not propose new features. ";
     scan_prompt += "Hub stays the only authority. Surfaces do not reap and do not infer status from free text. Silence is not exit. ";
     scan_prompt += "For each gap give id, path (repo-relative), evidence (a symbol you read), failure (one sentence), test (one command), severity high or medium. ";
     scan_prompt += "An empty gaps list is valid only after you have read the files above.";
@@ -216,7 +216,7 @@ while round < cap {
     phase("Fix");
     let fix_prompt = "Fix exactly one confirmed gap in /Users/roykid/work/Nerve. Edit the smallest set of files. ";
     fix_prompt += "Add or extend a test that fails on the old behavior and passes after your change. Run that test and paste the outcome into tests. ";
-    fix_prompt += "Do not commit. Do not run ./scripts/nerve.sh. Do not edit Windows, VS Code, tmux, or the website. ";
+    fix_prompt += "Do not commit. Do not run ./scripts/nerve.sh. Do not edit VS Code, tmux, or the website. ";
     fix_prompt += "If the gap is the reaper: record the process start time next to extensions.pid and reap when the pid is gone OR the start time no longer matches. ";
     fix_prompt += "Keep today's rules: pid <= 1 is never probed, jobs younger than 3 seconds are kept, EPERM stays alive, a missing start time is not proof of death, the hub does not signal the agent. ";
     fix_prompt += "Silence is not exit. Set changed=false if you cannot fix it without breaking those rules. Gap: ";

@@ -1,16 +1,17 @@
 //! General and Appearance: how the menu-bar ribbon and the panel look and
 //! move.
 
-use gpui::{AnyElement, Context, ElementId, Role, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, ElementId, Rgba, Role, SharedString, div, prelude::*, px};
 use nerve_surface_core::{hub::BASE_URL, status::StatusClass};
 use serde_json::{Value, json};
 
 use super::{
     SettingsWindow,
-    controls::{Group, button, detail, dot, line, picker, stepper, toggle, value},
+    controls::{Group, Tone, button, detail, dot, line, picker, stepper, toggle, value},
     stored::Stored,
     theme::Theme,
 };
+use crate::login_item::LoginItem;
 use crate::panel::row::status_color;
 use crate::preferences::{GroupMode, MemberVisibility, PANEL_COLUMNS, Preferences, RibbonMotion};
 
@@ -63,7 +64,23 @@ fn menu_bar(
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
 ) -> Group {
+    let login = crate::login_item::status();
     let mut group = Group::new("Menu Bar")
+        .row(toggle(
+            "open-at-login",
+            "Open at Login",
+            login.wanted(),
+            login != LoginItem::Unavailable,
+            theme,
+            cx,
+            |this, on, cx| {
+                this.login_error = crate::login_item::set(on).err();
+                if let Some(error) = &this.login_error {
+                    tracing::error!(%error, on, "cannot change Open at Login");
+                }
+                cx.notify();
+            },
+        ))
         .row(toggle(
             "hide-idle",
             "Hide When Idle",
@@ -134,7 +151,64 @@ fn menu_bar(
     if reduce_motion && prefs.respect_system_reduce_motion {
         group = group.note("Reduce Motion is on in System Settings, so the ribbon stays still.");
     }
+    group = match login {
+        LoginItem::NeedsApproval => group
+            .tone_note(
+                "Allow Nerve in System Settings → General → Login Items to open it at login.",
+                Tone::Danger,
+            )
+            .button(button(
+                "login-items",
+                "Open Login Items",
+                true,
+                theme,
+                cx,
+                |_, _| crate::login_item::open_login_items(),
+            )),
+        LoginItem::Unavailable => group.note("Only Nerve.app, installed, can open at login."),
+        LoginItem::Off | LoginItem::On => group,
+    };
+    if let Some(error) = &view.login_error {
+        group = group.tone_note(
+            format!("Could not change Open at Login: {error}"),
+            Tone::Danger,
+        );
+    }
+    if prefs.hide_when_idle {
+        group = group.note(HIDDEN_WHEN_IDLE);
+    }
     group.note("With top-level jobs only, a batch's members never color the ribbon themselves.")
+}
+
+/// How to get back to a ribbon that is hidden: `on_reopen` shows the panel.
+const HIDDEN_WHEN_IDLE: &str = "With no jobs the ribbon leaves the menu bar. Open Nerve again from Applications or Spotlight to show the panel and Settings.";
+
+/// The panel's global shortcut, and why it is unavailable if it is.
+fn shortcut_row(
+    group: Group,
+    prefs: Preferences,
+    theme: Theme,
+    cx: &mut Context<SettingsWindow>,
+) -> Group {
+    let group = group.row(toggle(
+        "panel-shortcut",
+        format!("Open Panel with {}", crate::shortcut::TITLE),
+        prefs.panel_shortcut_enabled,
+        true,
+        theme,
+        cx,
+        |_, on, cx| SettingsWindow::write(cx, [("panelShortcutEnabled", json!(on))]),
+    ));
+    match crate::shortcut::error(cx) {
+        Some(error) => group.tone_note(
+            format!(
+                "{} is taken by another app: {error}",
+                crate::shortcut::TITLE
+            ),
+            Tone::Danger,
+        ),
+        None => group,
+    }
 }
 
 fn status_panel(
@@ -151,7 +225,7 @@ fn status_panel(
         .iter()
         .position(|shown| *shown == prefs.panel_member_visibility)
         .unwrap_or_default();
-    Group::new("Status Panel")
+    let group = Group::new("Status Panel")
         .row(picker(
             view,
             "group-by",
@@ -198,8 +272,8 @@ fn status_panel(
             |_, on, cx| {
                 SettingsWindow::write(cx, [("fitPanel", json!(on))]);
             },
-        ))
-        .note("Grouping also orders the ribbon.")
+        ));
+    shortcut_row(group, prefs, theme, cx).note("Grouping also orders the ribbon.")
 }
 
 fn columns(prefs: Preferences, theme: Theme, cx: &mut Context<SettingsWindow>) -> Group {
@@ -234,7 +308,7 @@ fn columns(prefs: Preferences, theme: Theme, cx: &mut Context<SettingsWindow>) -
         .collect();
     Group::new("Panel Columns")
         .rows(rows)
-        .note("Columns keep fixed widths so rows line up. Pointing at a row gives Updated's room to Activity.")
+        .note("Columns keep fixed widths so rows line up. Point at a cell to read all of it.")
 }
 
 pub(super) fn appearance(
@@ -368,7 +442,7 @@ fn status_colors(
                 };
                 cx.notify();
             }));
-            let swatches = open.then(|| swatch_strip(class, &saved, theme, cx));
+            let swatches = open.then(|| swatch_strip(class, color, &saved, theme, cx));
             div().child(row).children(swatches).into_any_element()
         })
         .collect();
@@ -404,6 +478,7 @@ fn capitalized(title: &str) -> String {
 /// The colours one status can take, under its row.
 fn swatch_strip(
     class: StatusClass,
+    current: Rgba,
     saved: &serde_json::Map<String, Value>,
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
@@ -414,6 +489,7 @@ fn swatch_strip(
         .gap(px(6.))
         .children(SWATCHES.iter().map(|(hex, name)| {
             let hex = *hex;
+            let chosen = same_color(crate::panel::theme::with_alpha(hex, 1.), current);
             let mut colors = saved.clone();
             let channel = |shift: u32| f64::from((hex >> shift) & 0xff) / 255.;
             colors.insert(
@@ -424,14 +500,18 @@ fn swatch_strip(
                 .id(ElementId::Name(format!("swatch-{key}-{name}").into()))
                 .role(Role::Button)
                 .aria_label(SharedString::from(*name))
+                .aria_selected(chosen)
                 .tab_index(0)
                 .cursor_pointer()
                 .rounded(px(12.))
                 .p(px(2.))
                 .border_2()
                 .border_color(gpui::transparent_black())
+                .when(chosen, |swatch| swatch.border_color(theme.secondary))
+                .when(!chosen, |swatch| {
+                    swatch.hover(move |style| style.border_color(theme.separator))
+                })
                 .focus_visible(move |style| style.border_color(theme.accent))
-                .hover(move |style| style.border_color(theme.separator))
                 .child(dot(crate::panel::theme::with_alpha(hex, 1.), 16.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.color = None;
@@ -441,9 +521,32 @@ fn swatch_strip(
         .into_any_element()
 }
 
+/// Whether two colours are one, to within a step of 8 bits per channel:
+/// a saved colour comes back through floats.
+fn same_color(a: Rgba, b: Rgba) -> bool {
+    let close = |x: f32, y: f32| (x - y).abs() < 0.5 / 255.;
+    close(a.r, b.r) && close(a.g, b.g) && close(a.b, b.b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_colour_marks_its_swatch() {
+        let swatch = crate::panel::theme::with_alpha(0x34c759, 1.);
+        let saved = Rgba {
+            r: 0x34 as f32 / 255. + 1e-4,
+            g: 0xc7 as f32 / 255.,
+            b: 0x59 as f32 / 255.,
+            a: 1.,
+        };
+        assert!(same_color(swatch, saved));
+        assert!(!same_color(
+            swatch,
+            crate::panel::theme::with_alpha(0x34c75a, 1.)
+        ));
+    }
 
     #[test]
     fn a_step_lands_on_the_grid_and_stays_in_range() {
