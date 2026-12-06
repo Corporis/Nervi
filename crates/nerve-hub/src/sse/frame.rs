@@ -31,6 +31,7 @@ impl<'a> Frame<'a> {
             "revision":self.store.revision,"jobs":jobs,"departed":self.departed.iter().map(JobView::departed).collect::<Vec<_>>(),
             "order":order,"summary":summary,
             "tabIndicators":crate::projection::tab_indicators(&jobs),
+            "awake":crate::projection::awake(&jobs, &self.store.machine_id),
             "machines":self.store.machines.values().collect::<Vec<_>>(),"notifications":[]})
     }
     pub fn render(&self) -> String {

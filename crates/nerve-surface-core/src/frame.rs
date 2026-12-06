@@ -391,6 +391,8 @@ pub struct Frame {
     pub machines: Vec<serde_json::Value>,
     pub summary: HubSummary,
     #[serde(default)]
+    pub awake: HubAwake,
+    #[serde(default)]
     pub departed: Vec<JobView>,
     #[serde(default)]
     pub notifications: Vec<HubNotification>,
@@ -525,6 +527,16 @@ pub struct HubSummary {
     pub hard_ask: bool,
     pub worst_status: String,
 }
+/// What keeps the hub's own machine awake, as the hub counts it
+/// (`crates/nerve-hub/src/projection.rs` `awake`): its agents at work, and
+/// when the latest of its agents that wait on an answer began to wait.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubAwake {
+    pub working: usize,
+    pub asked_at: Option<WireTime>,
+}
+
 impl HubSummary {
     pub fn tally(&self) -> crate::tally::Tally {
         let mut tally = self.counts;

@@ -3232,6 +3232,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nerve-awake-helper"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "nerve-platform",
+]
+
+[[package]]
 name = "nerve-hub"
 version = "0.1.0"
 dependencies = [
@@ -3259,6 +3267,7 @@ dependencies = [
  "global-hotkey",
  "gpui",
  "gpui_platform",
+ "nerve-platform",
  "nerve-surface-core",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",

@@ -9,9 +9,11 @@
 //!   helpers classify the *string*, never the host, which is also why every one
 //!   of them is testable on any OS.
 //! - [`pid`] — is that process still there?
+//! - [`awake`] — the closed-lid lease Nerve.app hands its root helper.
 //!
 //! Nothing here knows about jobs, frames or HTTP.
 
+pub mod awake;
 pub mod logs;
 pub mod path;
 pub mod pid;

@@ -11,7 +11,7 @@ use super::{
     stored::Stored,
     theme::Theme,
 };
-use crate::login_item::LoginItem;
+use crate::login_item::{Item, LoginItem};
 use crate::panel::row::status_color;
 use crate::preferences::{GroupMode, MemberVisibility, PANEL_COLUMNS, Preferences, RibbonMotion};
 
@@ -49,6 +49,7 @@ pub(super) fn general(
 ) -> Vec<Group> {
     vec![
         menu_bar(view, prefs, reduce_motion, theme, cx),
+        super::sleep::sleep(view, prefs, theme, cx),
         status_panel(view, prefs, theme, cx),
         columns(prefs, theme, cx),
         Group::new("Local Endpoint")
@@ -64,7 +65,7 @@ fn menu_bar(
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
 ) -> Group {
-    let login = crate::login_item::status();
+    let login = crate::login_item::status(Item::App);
     let mut group = Group::new("Menu Bar")
         .row(toggle(
             "open-at-login",
@@ -74,7 +75,7 @@ fn menu_bar(
             theme,
             cx,
             |this, on, cx| {
-                this.login_error = crate::login_item::set(on).err();
+                this.login_error = crate::login_item::set(Item::App, on).err();
                 if let Some(error) = &this.login_error {
                     tracing::error!(%error, on, "cannot change Open at Login");
                 }

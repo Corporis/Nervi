@@ -25,11 +25,12 @@ use nerve_surface_core::{
 use objc2_app_kit::NSWorkspace;
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
 };
 
 use crate::actions;
 use crate::anchor::{initial_height, tray_anchor};
+use crate::keep_awake::{self, Pause};
 use crate::notifications;
 use crate::observers;
 use crate::panel::{
@@ -69,6 +70,8 @@ enum TrayCommand {
     Show,
     Settings,
     About,
+    /// Pause keeping the Mac awake, or resume it.
+    Pause(Pause),
     Quit,
 }
 
@@ -134,6 +137,7 @@ pub(crate) fn run() {
         panel::install_row_actions(cx, actions::MacRowActions);
         notifications::configure(cx);
         follow_environment(cx);
+        keep_awake::install(cx);
         settings_watch::watch(cx, settings_changed);
         follow_hub(cx, store, reader);
         // The welcome coach is drawn in the panel; after it, the panel opens
@@ -220,6 +224,7 @@ fn follow_tray(cx: &mut App, receiver: async_channel::Receiver<TrayCommand>) {
                 TrayCommand::About => {
                     crate::settings::show_section(cx, crate::settings::Section::About);
                 }
+                TrayCommand::Pause(pause) => keep_awake::pause(cx, pause),
                 TrayCommand::Quit => cx.quit(),
             });
         }
@@ -369,6 +374,11 @@ fn create_tray(
     menu.append(status_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&MenuItem::with_id(SHOW_ID, "Show Panel", true, None))?;
+    let pauses = Submenu::new("Keep Awake", true);
+    for pause in Pause::ALL {
+        pauses.append(&MenuItem::with_id(pause.id(), pause.title(), true, None))?;
+    }
+    menu.append(&pauses)?;
     menu.append(&MenuItem::with_id(SETTINGS_ID, "Settings…", true, None))?;
     menu.append(&MenuItem::with_id(ABOUT_ID, "About Nerve", true, None))?;
     menu.append(&PredefinedMenuItem::separator())?;
@@ -393,7 +403,10 @@ fn create_tray(
             SHOW_ID => TrayCommand::Show,
             SETTINGS_ID => TrayCommand::Settings,
             ABOUT_ID => TrayCommand::About,
-            _ => return,
+            id => match Pause::ALL.into_iter().find(|pause| pause.id() == id) {
+                Some(pause) => TrayCommand::Pause(pause),
+                None => return,
+            },
         };
         let _ = commands.try_send(command);
     }));
@@ -433,6 +446,7 @@ fn update_snapshot(snapshot: Arc<JobsSnapshot>, cx: &mut App) {
     {
         cx.global_mut::<Surface>().panel = None;
     }
+    keep_awake::update(cx);
     crate::settings::snapshot_changed(cx);
 }
 
@@ -647,6 +661,7 @@ fn apply_preferences(cx: &mut App, prefs: Preferences) {
     }
     cx.set_global(prefs);
     crate::shortcut::apply(cx, prefs.panel_shortcut_enabled);
+    keep_awake::update(cx);
     let now = Instant::now();
     let (_, motion) = ribbon_style(cx);
     let surface = cx.global_mut::<Surface>();

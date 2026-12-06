@@ -142,6 +142,20 @@ fn test_absent_frame_keys_decode_as_empty_lists() {
     assert!(decoded.departed.is_empty());
 }
 
+#[test]
+fn test_awake_is_read_as_the_hub_counted_it_and_absent_means_nothing_awake() {
+    let decoded = frame(r#"{"awake":{"working":2,"askedAt":"2026-01-01T10:05:00+02:00"}}"#);
+    assert_eq!(decoded.awake.working, 2);
+    assert_eq!(
+        decoded.awake.asked_at.map(|at| at.instant()),
+        Some(datetime!(2026-01-01 08:05:00 UTC))
+    );
+
+    let absent = frame("{}");
+    assert_eq!(absent.awake.working, 0);
+    assert!(absent.awake.asked_at.is_none());
+}
+
 // ── Job defaults ────────────────────────────────────────────────────────────
 
 /// Only `id` is required. Everything else takes the hub's own default

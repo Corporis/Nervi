@@ -10,6 +10,7 @@ mod general;
 mod hosts;
 mod machines;
 mod notifications;
+mod sleep;
 mod stored;
 mod theme;
 
@@ -123,6 +124,8 @@ pub(crate) struct SettingsWindow {
     hub_error: Option<String>,
     /// Why macOS refused the last Open at Login change.
     login_error: Option<String>,
+    /// Why the closed-lid helper could not be registered, if it could not.
+    helper_error: Option<String>,
     /// The hub's health, read when About opens.
     health: Option<Result<Health, String>>,
     /// About's Copy Diagnostics just copied.
@@ -239,6 +242,7 @@ impl SettingsWindow {
             switching: BTreeSet::new(),
             hub_error: None,
             login_error: None,
+            helper_error: None,
             health: None,
             diagnostics_copied: false,
             poll: None,

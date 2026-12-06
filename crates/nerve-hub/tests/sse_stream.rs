@@ -387,6 +387,7 @@ async fn test_a_frame_carries_exactly_the_two_contract_keys() {
     assert_eq!(
         keys,
         [
+            "awake",
             "departed",
             "hubInstanceId",
             "jobs",

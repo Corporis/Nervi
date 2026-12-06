@@ -15,6 +15,7 @@ use crate::stream::{Backoff, FrameSource, HubFrameSource};
 pub struct JobsSnapshot {
     pub jobs: Vec<JobView>,
     pub summary: crate::frame::HubSummary,
+    pub awake: crate::frame::HubAwake,
     pub hub_instance_id: String,
     pub revision: u64,
     pub error: Option<String>,
@@ -152,6 +153,7 @@ impl JobsStore {
             *guard = Arc::new(JobsSnapshot {
                 jobs: frame.jobs,
                 summary: frame.summary,
+                awake: frame.awake,
                 hub_instance_id: frame.hub_instance_id,
                 revision: frame.revision,
                 error: None,
@@ -173,6 +175,7 @@ impl JobsStore {
             *guard = Arc::new(JobsSnapshot {
                 jobs,
                 summary: guard.summary.clone(),
+                awake: guard.awake,
                 hub_instance_id: guard.hub_instance_id.clone(),
                 revision: guard.revision,
                 error: guard.error.clone(),
@@ -239,6 +242,7 @@ impl JobsStore {
             *guard = Arc::new(JobsSnapshot {
                 jobs: guard.jobs.clone(),
                 summary: guard.summary.clone(),
+                awake: guard.awake,
                 hub_instance_id: guard.hub_instance_id.clone(),
                 revision: guard.revision,
                 error: guard.error.clone(),

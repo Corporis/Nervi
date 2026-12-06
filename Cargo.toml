@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/nerve-awake-helper",
     "crates/nerve-hub",
     "crates/nerve-macos-surface",
     "crates/nerve-platform",
@@ -27,7 +28,9 @@ repository = "https://github.com/Roy-Kid/nerve"
 #   `GetExitCodeProcess`, macOS `proc_pidinfo`) in `src/pid/`.
 # - `crates/nerve-macos-surface`: the notification delegate
 #   (`notifications/center.rs`), block observers (`observers.rs`), the
-#   settings write (`settings_blob.rs`) and the login item (`login_item.rs`).
+#   settings write (`settings_blob.rs`), the login item (`login_item.rs`) and
+#   keeping the Mac awake (`keep_awake/`).
+# - `crates/nerve-awake-helper`: its SIGTERM handler (`src/signal.rs`).
 # Those are the only exceptions; add lints here and in both crates.
 unsafe_code = "forbid"
 

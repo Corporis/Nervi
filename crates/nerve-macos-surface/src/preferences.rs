@@ -43,6 +43,18 @@ pub(crate) struct Preferences {
     pub(crate) has_seen_jobs: bool,
     /// ⌃⌥N opens and closes the panel from anywhere (`shortcut`).
     pub(crate) panel_shortcut_enabled: bool,
+    /// This Mac stays awake while its agents work (`keep_awake`).
+    pub(crate) keep_awake: bool,
+    /// How long an agent's Ask keeps the Mac awake for the answer.
+    pub(crate) keep_awake_ask_minutes: i64,
+    /// Unix seconds until which keeping awake is paused; 0 is not paused.
+    pub(crate) keep_awake_paused_until: i64,
+    /// A closed lid stays awake too, through the root helper
+    /// (`keep_awake::lid`). Off until the user allows it.
+    pub(crate) keep_awake_lid_closed: bool,
+    /// Played when the lid closes and the Mac stays awake.
+    #[serde(deserialize_with = "known_or_default")]
+    pub(crate) keep_awake_lid_sound: LidSound,
 }
 
 impl Default for Preferences {
@@ -65,6 +77,11 @@ impl Default for Preferences {
             has_completed_first_run: false,
             has_seen_jobs: false,
             panel_shortcut_enabled: false,
+            keep_awake: true,
+            keep_awake_ask_minutes: crate::keep_awake::DEFAULT_ASK_MINUTES,
+            keep_awake_paused_until: 0,
+            keep_awake_lid_closed: false,
+            keep_awake_lid_sound: LidSound::default(),
         }
     }
 }
@@ -92,6 +109,7 @@ impl Preferences {
         self.panel_height = self
             .panel_height
             .clamp(PANEL_HEIGHT_RANGE.0, PANEL_HEIGHT_RANGE.1);
+        self.keep_awake_ask_minutes = self.keep_awake_ask_minutes.clamp(0, 60);
         self
     }
 
@@ -251,6 +269,49 @@ impl RibbonMotion {
             Self::StatusPulse => "Running breathes, attention blinks softly, problems pulse.",
             Self::Full => "Shimmer, plus pulses on running, attention and problems.",
         }
+    }
+}
+
+/// The system sound played when the lid closes and the Mac stays awake.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub(crate) enum LidSound {
+    Off,
+    #[default]
+    Tink,
+    Pop,
+    Glass,
+    Ping,
+    Purr,
+    Submarine,
+}
+
+impl LidSound {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Off,
+        Self::Tink,
+        Self::Pop,
+        Self::Glass,
+        Self::Ping,
+        Self::Purr,
+        Self::Submarine,
+    ];
+
+    /// How the blob spells it, and how Settings names it.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Tink => "Tink",
+            Self::Pop => "Pop",
+            Self::Glass => "Glass",
+            Self::Ping => "Ping",
+            Self::Purr => "Purr",
+            Self::Submarine => "Submarine",
+        }
+    }
+
+    /// The `NSSound` name, if it plays at all.
+    pub(crate) fn sound(self) -> Option<&'static str> {
+        (self != Self::Off).then(|| self.key())
     }
 }
 

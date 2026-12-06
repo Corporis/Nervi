@@ -1,5 +1,35 @@
 # Notes
 
+<!-- mol:note:topic:keep-awake -->
+## 2026-12-06 — Nerve.app keeps the Mac awake while its agents work
+
+The hub publishes `awake` in every frame (`projection::awake`): `working`
+counts this machine's own jobs in running, waiting or monitor, and `askedAt` is
+the latest `updatedAt` of its own jobs with `display.ask`. Only jobs whose
+`machineId` is the hub's count: a remote agent runs however this Mac sleeps.
+Nerve.app applies its setting to it (`keep_awake::hold`) and holds one IOKit
+`PreventUserIdleSystemSleep` assertion (as `caffeinate -i`) while agents work,
+or for `keepAwakeAskMinutes` (default 5) after an Ask; `keepAwake` (default on)
+turns it off. An offline hub, a pause (`keepAwakePausedUntil`, from Settings
+or the menu's Keep Awake), 20% battery or less on battery, or a serious
+thermal state releases it (`keep_awake::decide`). The display still sleeps.
+
+A closed lid needs `pmset disablesleep` (the `PreventSystemSleep` assertion
+is unsupported since 10.9), so `keepAwakeLidClosed` registers the root
+LaunchDaemon `nerve-awake-helper` through `SMAppService` (user approval in
+Login Items). The app writes a lease (`/Users/Shared/Nerve/awake-lease`, Unix
+seconds, ≤120 s ahead) while it holds; the helper honours only a plain file
+owned by the console user, marks its hold in `/var/run` for crash recovery,
+releases on SIGTERM, and on release runs `pmset sleepnow` if the lid is shut
+and shutting it sleeps the Mac. The app plays `keepAwakeLidSound` when the lid
+shuts while the lease is out. First run asks once (`hasAskedLidClosed`),
+after the notification permission step. Agents without hooks are not
+detected by process: status stays structured (invariant 3).
+
+Why here: deciding what is at work is business projection, so the hub owns it;
+holding an OS power assertion is an OS action, like notifications, so the
+surface performs it.
+
 <!-- mol:note:topic:no-legacy -->
 ## 2026-11-16 — No legacy code paths
 

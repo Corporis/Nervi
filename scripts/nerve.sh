@@ -130,7 +130,7 @@ nerve_bundle() (
   local profile="$1" dest="$2" identity="$3"
   [[ "$(uname -s)" == Darwin ]] || nerve_fail "the macOS app requires macOS"
   cd "$ROOT"
-  cargo build --locked --target-dir "$ROOT/target" --profile "$profile" -p nerve-hub -p nerve-macos-surface
+  cargo build --locked --target-dir "$ROOT/target" --profile "$profile" -p nerve-hub -p nerve-macos-surface -p nerve-awake-helper
 
   local out staging bundle version plist
   [[ "$profile" == dev ]] && out="$ROOT/target/debug" || out="$ROOT/target/$profile"
@@ -139,9 +139,10 @@ nerve_bundle() (
   trap 'rm -rf -- "$staging"' EXIT
   bundle="$staging/Nerve.app"
   plist="$bundle/Contents/Info.plist"
-  mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+  mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$bundle/Contents/Library/LaunchDaemons"
   cp "$ROOT/crates/nerve-macos-surface/Info.plist" "$plist"
-  cp "$out/nerve-hub" "$bundle/Contents/MacOS/"
+  cp "$out/nerve-hub" "$out/nerve-awake-helper" "$bundle/Contents/MacOS/"
+  cp "$ROOT/crates/nerve-macos-surface/LaunchDaemons/"*.plist "$bundle/Contents/Library/LaunchDaemons/"
   cp "$out/nerve-macos-surface" "$bundle/Contents/MacOS/Nerve"
   xcrun actool --compile "$bundle/Contents/Resources" --platform macosx \
     --minimum-deployment-target "$NERVE_MIN_MACOS" --app-icon AppIcon \
@@ -153,13 +154,16 @@ nerve_bundle() (
     -c "Add :LSMinimumSystemVersion string $NERVE_MIN_MACOS" "$plist"
   # Notification permission and the settings domain are keyed to
   # CFBundleIdentifier (app.nerve.Nerve), which the signature carries. The
-  # hub inside is signed first: a bundle's signature seals what it holds.
+  # hub and the closed-lid helper inside are signed first: a bundle's
+  # signature seals what it holds.
   if [[ "$identity" == - ]]; then
     codesign --force --sign - "$bundle/Contents/MacOS/nerve-hub"
+    codesign --force --sign - "$bundle/Contents/MacOS/nerve-awake-helper"
     codesign --force --sign - "$bundle"
   else
     local entitlements="$ROOT/crates/nerve-macos-surface/Nerve.entitlements"
     codesign --force --timestamp --options runtime --sign "$identity" "$bundle/Contents/MacOS/nerve-hub"
+    codesign --force --timestamp --options runtime --sign "$identity" "$bundle/Contents/MacOS/nerve-awake-helper"
     codesign --force --timestamp --options runtime --entitlements "$entitlements" \
       --sign "$identity" "$bundle"
   fi

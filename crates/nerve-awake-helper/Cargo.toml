@@ -1,0 +1,20 @@
+[package]
+name = "nerve-awake-helper"
+description = "Root LaunchDaemon inside Nerve.app: holds a closed-lid Mac awake while the app's lease is fresh."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Deliberately NOT `[lints] workspace = true`: installing the SIGTERM handler
+# needs `unsafe`, so this crate restates the workspace lints with `deny` and
+# allows `unsafe_code` only in `src/signal.rs`. Restate any lint added to
+# `[workspace.lints.rust]` here too.
+[lints.rust]
+unsafe_code = "deny"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# `signal(2)`. Already in the lock file through half the tree.
+libc = "0.2"
+nerve-platform = { path = "../nerve-platform" }

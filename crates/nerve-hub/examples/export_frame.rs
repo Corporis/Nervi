@@ -18,5 +18,6 @@ fn main() {
         job["extensions"]["hub"] = job["display"].clone();
     }
     frame["summary"] = nerve_hub::projection::summarize(&frame["jobs"]);
+    frame["awake"] = nerve_hub::projection::awake(&frame["jobs"], "fixture-machine-id");
     println!("{}", frame);
 }

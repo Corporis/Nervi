@@ -298,6 +298,36 @@ pub fn summarize(jobs: &serde_json::Value) -> serde_json::Value {
     json!({"total":rows.len(),"counts":counts,"ask":ask,"hardAsk":hard,"worstStatus":worst,"machineGroups":groups})
 }
 
+/// What keeps this machine awake: its own agents that are still at work, and
+/// when the latest of its own agents that wait on an answer began to wait.
+///
+/// Only jobs of `machine_id` count — a remote agent keeps running however
+/// this machine sleeps. Running, waiting and monitored work is at work; an Ask
+/// is reported by its `updatedAt`, so a surface can stay awake a while for
+/// the answer. Finished turns, idle sessions and problems count for nothing.
+pub fn awake(jobs: &serde_json::Value, machine_id: &str) -> serde_json::Value {
+    use serde_json::json;
+    let local = || {
+        jobs.as_array()
+            .into_iter()
+            .flatten()
+            .filter(|job| job["machineId"].as_str() == Some(machine_id))
+    };
+    let working = local()
+        .filter(|job| {
+            matches!(
+                job["display"]["status"].as_str(),
+                Some("running" | "waiting" | "monitor")
+            )
+        })
+        .count();
+    let asked_at = local()
+        .filter(|job| job["display"]["ask"] == true)
+        .filter_map(|job| job["updatedAt"].as_str())
+        .max();
+    json!({"working": working, "askedAt": asked_at})
+}
+
 /// Exactly one mark per terminal, selected in the hub's authoritative job order.
 /// Offline source snapshots cannot advertise a live terminal mark.
 pub fn tab_indicators(jobs: &serde_json::Value) -> serde_json::Value {
@@ -333,6 +363,34 @@ pub fn tab_indicators(jobs: &serde_json::Value) -> serde_json::Value {
         }
     }
     json!(indicators)
+}
+
+#[cfg(test)]
+mod awake_tests {
+    use super::awake;
+    use serde_json::json;
+
+    #[test]
+    fn only_this_machines_work_and_asks_keep_it_awake() {
+        let jobs = json!([
+            {"machineId":"here","updatedAt":"2026-01-01T10:00:00Z","display":{"status":"running","ask":false}},
+            {"machineId":"here","updatedAt":"2026-01-01T10:01:00Z","display":{"status":"monitor","ask":false}},
+            {"machineId":"here","updatedAt":"2026-01-01T10:02:00Z","display":{"status":"attention","ask":true}},
+            {"machineId":"here","updatedAt":"2026-01-01T10:05:00Z","display":{"status":"attention","ask":true}},
+            {"machineId":"here","updatedAt":"2026-01-01T10:09:00Z","display":{"status":"success","ask":false}},
+            {"machineId":"here","updatedAt":"2026-01-01T10:09:00Z","display":{"status":"problem","ask":false}},
+            {"machineId":"gpu","updatedAt":"2026-01-01T11:00:00Z","display":{"status":"running","ask":false}},
+            {"machineId":"gpu","updatedAt":"2026-01-01T11:00:00Z","display":{"status":"attention","ask":true}}
+        ]);
+        assert_eq!(
+            awake(&jobs, "here"),
+            json!({"working":2,"askedAt":"2026-01-01T10:05:00Z"})
+        );
+        assert_eq!(
+            awake(&json!([]), "here"),
+            json!({"working":0,"askedAt":null})
+        );
+    }
 }
 
 #[cfg(test)]

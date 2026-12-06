@@ -181,7 +181,7 @@ fn events(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Gr
 }
 
 /// A Unix time as the user's clock shows it, e.g. "3:04 PM".
-fn local_time(unix: i64) -> String {
+pub(super) fn local_time(unix: i64) -> String {
     use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle};
     let date = NSDate::dateWithTimeIntervalSince1970(unix as f64);
     NSDateFormatter::localizedStringFromDate_dateStyle_timeStyle(

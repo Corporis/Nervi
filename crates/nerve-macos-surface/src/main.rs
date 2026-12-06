@@ -5,6 +5,8 @@ mod anchor;
 #[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
+mod keep_awake;
+#[cfg(target_os = "macos")]
 mod login_item;
 #[cfg(target_os = "macos")]
 mod notifications;

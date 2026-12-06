@@ -214,10 +214,16 @@ fn coaching(cx: &App) -> bool {
 
 /// Explain `authorization`. A step that follows the coach prompts over the
 /// panel the user is reading, so the panel comes back after the prompt.
+///
+/// The closed-lid question follows it, once the notification prompt, if
+/// any, is gone (`keep_awake::lid::ask_once`).
 fn run_step(cx: &mut App, authorization: Authorization) {
     let prompted = permission::explain(cx, authorization);
     let panel_open = crate::app::panel_open(cx);
     cx.global_mut::<Notifier>().reopen_panel = prompted && panel_open;
+    if !prompted {
+        crate::keep_awake::lid::ask_once(cx);
+    }
 }
 
 /// A permission prompt closed: back to a menu bar app, and back to the
@@ -225,7 +231,8 @@ fn run_step(cx: &mut App, authorization: Authorization) {
 pub(super) fn finish_prompt(cx: &mut App) {
     permission::finish_prompt(cx);
     let reopen = std::mem::take(&mut cx.global_mut::<Notifier>().reopen_panel);
-    if reopen {
+    // A question over the panel would close it again: it comes back later.
+    if !crate::keep_awake::lid::ask_once(cx) && reopen {
         crate::app::show_panel(cx);
     }
 }

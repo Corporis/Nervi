@@ -1,4 +1,5 @@
-//! Opening Nerve at login, through `SMAppService.mainApp`.
+//! Opening Nerve at login, through `SMAppService.mainApp`, and the
+//! LaunchDaemons it carries, through `SMAppService.daemon`.
 //!
 //! macOS keeps the answer: nothing is stored in the settings blob, and
 //! System Settings → General → Login Items changes the same switch. A hub
@@ -6,6 +7,8 @@
 //! starts one, so after a restart nothing is tracked until Nerve opens.
 #![allow(unsafe_code)]
 
+use objc2::rc::Retained;
+use objc2_foundation::NSString;
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 /// Whether Nerve opens at login, as macOS reports it.
@@ -35,25 +38,47 @@ impl LoginItem {
     }
 }
 
+/// What registers with `SMAppService`: Nerve itself at login, or a
+/// LaunchDaemon it carries in `Contents/Library/LaunchDaemons`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Item {
+    App,
+    Daemon(&'static str),
+}
+
+impl Item {
+    fn service(self) -> Retained<SMAppService> {
+        match self {
+            // SAFETY: a class method with no arguments for this app's own
+            // registration.
+            Self::App => unsafe { SMAppService::mainAppService() },
+            // SAFETY: names a plist this bundle carries; a missing one reads
+            // back as `NotFound`, never a crash.
+            Self::Daemon(plist) => unsafe {
+                SMAppService::daemonServiceWithPlistName(&NSString::from_str(plist))
+            },
+        }
+    }
+}
+
 /// The current state.
-pub(crate) fn status() -> LoginItem {
+pub(crate) fn status(item: Item) -> LoginItem {
     if !bundled() {
         return LoginItem::Unavailable;
     }
-    // SAFETY: `mainAppService` and `status` take no arguments and only read
-    // this app's registration.
-    let status = unsafe { SMAppService::mainAppService().status() };
+    // SAFETY: `status` only reads the service's registration.
+    let status = unsafe { item.service().status() };
     LoginItem::of(status)
 }
 
-/// Ask macOS to open Nerve at login, or to stop; the error is macOS's own.
-pub(crate) fn set(on: bool) -> Result<(), String> {
+/// Ask macOS to register the item, or to stop; the error is macOS's own.
+pub(crate) fn set(item: Item, on: bool) -> Result<(), String> {
     if !bundled() {
-        return Err("Open at Login needs Nerve.app on macOS 13 or later.".into());
+        return Err("This needs Nerve.app on macOS 13 or later.".into());
     }
-    // SAFETY: as in `status`; registering changes only this app's login item.
-    let service = unsafe { SMAppService::mainAppService() };
-    // SAFETY: `register`/`unregister` act on the service just obtained.
+    let service = item.service();
+    // SAFETY: `register`/`unregister` act on the service just obtained and
+    // change only this app's own registration.
     let result = unsafe {
         if on {
             service.registerAndReturnError()

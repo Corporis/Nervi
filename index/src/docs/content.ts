@@ -183,7 +183,15 @@ export const docPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: 'Settings: General (menu bar, panel) · Machines (SSH tunnels) · Appearance (ribbon size & colors) · Notifications · About.',
+        text: 'Settings: General (menu bar, sleep, panel) · Machines (SSH tunnels) · Appearance (ribbon size & colors) · Notifications · About.',
+      },
+      {
+        type: 'p',
+        text: 'While an agent on this Mac is working, Nerve keeps the Mac from idle sleep, and lets it sleep again when the work is done. An agent that asks you something keeps it awake for 5 more minutes so you can answer. Agents on remote machines do not count and the display still sleeps. On battery the Mac sleeps as usual at 20% or less, and whenever macOS reports it running hot. pmset -g assertions shows the hold as “Nerve: agents are working”.',
+      },
+      {
+        type: 'p',
+        text: 'With the lid closed the Mac sleeps, unless you allow Keep Awake with the Lid Closed: on first run Nerve asks once, and Settings → General → Sleep changes it later. It registers a small helper inside Nerve.app (nerve-awake-helper) that you allow once in System Settings → General → Login Items. The helper runs as root and sets pmset disablesleep only while Nerve renews a short lease, so a closed lid stays awake while agents work, on battery too. When the work ends, or Nerve quits or stops answering, the lease runs out within 90 seconds and the helper puts the Mac to sleep if the lid is shut. A sound plays when you close the lid and the Mac stays awake (Tink by default); no sound means it is going to sleep. Pause keeping awake for 30 minutes, 1 hour or until tomorrow from the menu bar item’s right-click menu (Keep Awake) or from Settings.',
       },
       { type: 'h2', text: 'Website (this site)' },
       {
@@ -765,6 +773,7 @@ npm run watch`,
         type: 'ul',
         items: [
           'jobs — the authoritative full set. The first frame arrives on connect.',
+          'awake — what keeps the hub’s own machine awake: working counts its running, waiting and monitored jobs; askedAt is when the latest of its jobs that asks you something last changed (null if none). Jobs from other machines never count. The macOS app holds off idle sleep from it.',
           'departed — terminal states of jobs evicted since the previous frame (lifecycle ended, endedAt, outcome). A hint so surfaces do not lose the ending; jobs stays the authority.',
           'notifications — commands targeted to one client instance and connection, each with a unique notification ID. Only the hub detects Ask/escalation, applies the 120-second window and picks targets. Every instance that registered with notifications=true and whose preferences accept the event receives it, so the macOS app, Tether and VS Code each show their own; draw-only surfaces such as the tmux sidebar never register and never receive one. A surface that registered with notifications=true and has not sent preferences is eligible. An undelivered Ask is tried again when a client becomes eligible. Connect and polling frames do not replay a notification that was already sent. An old protocol requires an upgrade.',
           'Reconnecting is resyncing — drop the connection and the next first frame is the full set again.',
@@ -1385,6 +1394,7 @@ const zhIngestPage: DocPage = {
       type: 'ul',
       items: [
         'jobs——权威的完整集合。连接时会收到第一个 frame。',
+        'awake——让 hub 所在机器保持唤醒的依据：working 是本机 running、waiting 与 monitor 任务的数量；askedAt 是本机最近一个正在向你提问的任务最后变化的时间（没有则为 null）。其他机器的任务从不计入。macOS 应用据此阻止闲置睡眠。',
         'departed——自上一个 frame 以来已移除任务的终止状态（lifecycle ended、endedAt、outcome）。它是一个提示，让 surface 不会丢失结尾；jobs 仍是权威来源。',
         'notifications——带唯一通知 ID、目标客户端实例和连接的执行指令。Ask、级别升级、120 秒去重与目标选择全部在 hub。每个以 notifications=true 注册、且偏好接受该事件的实例都会收到，macOS 应用、Tether 与 VS Code 各自显示；tmux 侧栏等只负责显示的 surface 不注册，因此不会收到。带 notifications=true 且尚未提交偏好的 surface 可以接收。无人能展示的 Ask 会在有客户端可接收时再试一次。已经发出的通知不会在重连或轮询时重放；旧协议必须升级。',
         '重新连接就是重新同步——断开连接后，下一个第一 frame 仍然是完整集合。',
@@ -1505,7 +1515,15 @@ const zhDocPages: DocPage[] = [
       },
       {
         type: 'p',
-        text: '设置：通用（菜单栏、面板）· 机器（SSH 隧道）· 外观（状态条尺寸与颜色）· 通知 · 关于。',
+        text: '设置：通用（菜单栏、睡眠、面板）· 机器（SSH 隧道）· 外观（状态条尺寸与颜色）· 通知 · 关于。',
+      },
+      {
+        type: 'p',
+        text: '本机有 agent 正在工作时，Nerve 会阻止 Mac 进入闲置睡眠，工作结束后再让它照常睡眠。agent 向你提问时，Mac 会再保持唤醒 5 分钟，方便你回答。远程机器上的 agent 不计入，显示器仍会睡眠。使用电池且电量不高于 20%，或 macOS 报告机器过热时，Mac 照常睡眠。pmset -g assertions 中显示为“Nerve: agents are working”。',
+      },
+      {
+        type: 'p',
+        text: '合上屏幕后 Mac 会睡眠，除非你允许“合盖时保持唤醒”：首次运行时 Nerve 会询问一次，之后可在 设置 → 通用 → 睡眠 中修改。它会注册 Nerve.app 内的小助手 nerve-awake-helper，需要你在 系统设置 → 通用 → 登录项 中允许一次。助手以 root 运行，只在 Nerve 持续续期一份短租约时设置 pmset disablesleep，因此 agent 工作时合盖也保持唤醒，使用电池时也一样。工作结束、Nerve 退出或失去响应后，租约最多 90 秒内失效；如果屏幕合着，助手会让 Mac 睡眠。合盖且 Mac 保持唤醒时会播放提示音（默认 Tink），没有声音就表示 Mac 将要睡眠。可在菜单栏图标的右键菜单（Keep Awake）或设置中暂停 30 分钟、1 小时或到明天。',
       },
       { type: 'h2', text: '网站（本站）' },
       {
