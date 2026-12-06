@@ -19,6 +19,7 @@ Each part's README is its handbook:
 | Part | Read |
 |------|------|
 | Hooks for Claude, Codex, Grok | [`plugins/nervi`](./plugins/nervi/README.md) |
+| MolQ job status | [`plugins/molq`](plugins/molq/) |
 | tmux sidebar | [`surfaces/tmux`](./surfaces/tmux/README.md) |
 | VS Code / Cursor | [`vsc-ext`](./vsc-ext/README.md) |
 | Cordis plugin | [`surfaces/cordis`](./surfaces/cordis/README.md) |
