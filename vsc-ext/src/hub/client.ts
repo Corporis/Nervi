@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import type { ClientRequest } from "node:http";
 import { homedir } from "node:os";
-import type { NerveLog } from "../log";
+import type { NerviLog } from "../log";
 import { parseFrame, parseJobsList, type HubNotification } from "../model/job";
 import type { JobStore } from "../store/jobStore";
 import { HEALTH_PATH, JOBS_PATH, REFRESH_PATH, STREAM_PATH } from "./endpoint";
@@ -21,7 +21,7 @@ class HttpHealth {
   async isServing(): Promise<boolean> {
     try {
       const health = JSON.parse(await getText(HEALTH_PATH, HEALTH_TIMEOUT_MS));
-      return health.service === "nerve" && health.protocolVersion === 2;
+      return health.service === "nervi" && health.protocolVersion === 2;
     } catch {
       return false;
     }
@@ -41,7 +41,7 @@ class DetachedSpawner {
 export interface HubClientOptions {
   extensionPath?: string;
   spawnEnabled: () => boolean;
-  log?: NerveLog;
+  log?: NerviLog;
   notificationsEnabled?: () => boolean;
   onNotification?: (event: HubNotification) => Promise<void>;
 }

@@ -4,7 +4,7 @@
  * A job's location is a string written by whichever machine reported it, and
  * this extension shows other machines' jobs by design. So nothing here asks
  * whether a path is absolute *here* — it asks what shape the string is. Same
- * rules as `nerve_platform::path` on the Rust side, which is what encoded the
+ * rules as `nervi_platform::path` on the Rust side, which is what encoded the
  * `openURL` these functions read back.
  */
 

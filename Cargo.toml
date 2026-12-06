@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/nerve-awake-helper",
-    "crates/nerve-hub",
-    "crates/nerve-macos-surface",
-    "crates/nerve-platform",
-    "crates/nerve-surface-core",
-    "crates/nerve-tmux-surface",
+    "crates/nervi-awake-helper",
+    "crates/nervi-hub",
+    "crates/nervi-macos-surface",
+    "crates/nervi-platform",
+    "crates/nervi-surface-core",
+    "crates/nervi-tmux-surface",
 ]
 
 # Shared metadata for every crate in the workspace. Future Rust crates
@@ -16,21 +16,21 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
-repository = "https://github.com/Roy-Kid/nerve"
+repository = "https://github.com/Corporis/Nervi"
 
 [workspace.lints.rust]
-# nerve-hub is a network daemon on loopback; nothing here needs `unsafe`.
+# nervi-hub is a network daemon on loopback; nothing here needs `unsafe`.
 #
 # `forbid` cannot be relaxed by an inner `#[allow]`, so the two crates that call
 # the OS directly opt out of `[lints] workspace = true`, restate these lints
 # with `deny`, and allow `unsafe_code` only where they must:
-# - `crates/nerve-platform`: the process probes (Win32 `OpenProcess` /
+# - `crates/nervi-platform`: the process probes (Win32 `OpenProcess` /
 #   `GetExitCodeProcess`, macOS `proc_pidinfo`) in `src/pid/`.
-# - `crates/nerve-macos-surface`: the notification delegate
+# - `crates/nervi-macos-surface`: the notification delegate
 #   (`notifications/center.rs`), block observers (`observers.rs`), the
 #   settings write (`settings_blob.rs`), the login item (`login_item.rs`) and
 #   keeping the Mac awake (`keep_awake/`).
-# - `crates/nerve-awake-helper`: its SIGTERM handler (`src/signal.rs`).
+# - `crates/nervi-awake-helper`: its SIGTERM handler (`src/signal.rs`).
 # Those are the only exceptions; add lints here and in both crates.
 unsafe_code = "forbid"
 

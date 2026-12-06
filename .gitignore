@@ -13,11 +13,6 @@
 *.egg-info/
 .venv/
 
-# Index page (Rsbuild)
-index/node_modules/
-index/dist/
-index/.rsbuild/
-
 # Rust (cargo workspace)
 /target/
 

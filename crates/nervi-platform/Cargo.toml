@@ -1,0 +1,42 @@
+[package]
+name = "nervi-platform"
+description = "OS-shaped primitives shared by the hub and every surface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Deliberately NOT `[lints] workspace = true`.
+#
+# The workspace sets `unsafe_code = "forbid"`, and `forbid` cannot be relaxed by
+# an inner `#[allow]` — that is the point of it. This crate's process probes
+# call the OS (Win32 `OpenProcess`/`GetExitCodeProcess`, macOS `proc_pidinfo`),
+# so it restates the workspace lints with `deny` instead and carries audited
+# `#[allow(unsafe_code)]`s in `src/pid/` only. The root manifest lists the one
+# other crate that does the same (`nervi-macos-surface`).
+#
+# Restate any lint added to `[workspace.lints.rust]` here too.
+[lints.rust]
+unsafe_code = "deny"
+
+[dependencies]
+# Percent coding is a spec, not a loop: the encode set is declared and the
+# decoder handles multi-byte sequences and malformed escapes. Already in the
+# tree via `reqwest`, so naming it here adds no crate.
+percent-encoding = "2"
+
+[target.'cfg(unix)'.dependencies]
+# `kill(pid, 0)` without hand-rolled FFI.
+rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+# `OpenProcess` / `GetExitCodeProcess`. Already in the lock file as a
+# transitive dependency of crossterm, mio and tokio on Windows targets, so
+# naming it here adds no crate to the tree — the reason it is preferred over
+# `sysinfo`, which would pull the whole `windows` crate and, on macOS,
+# `objc2-core-foundation` besides.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+] }

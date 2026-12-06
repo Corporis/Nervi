@@ -1,32 +1,24 @@
-# nerve — tmux surface
+# nervi — tmux surface
 
 A tmux **sidebar** aligned with [tmux-agent-sidebar](https://hiroppy.github.io/tmux-agent-sidebar/):
 filter bar, job list (grouped by host), and a foldable Prompt/Git panel — fed by the
-same `nerve-hub` the menu-bar app reads (`http://127.0.0.1:17890`).
-
-## Docs
-
-→ **Website** `/docs/tmux` — from repo root:
-
-```bash
-cd index && npm run dev
-```
+same `nervi-hub` the menu-bar app reads (`http://127.0.0.1:17890`).
 
 ## Install
 
 ```bash
-cargo install --path crates/nerve-tmux-surface
+cargo install --path crates/nervi-tmux-surface
 ```
 
 ```bash
-# ~/.tmux.conf — with TPM (sources the repo-root nerve.tmux)
-set -g @plugin 'Roy-Kid/nerve'
+# ~/.tmux.conf — with TPM (sources the repo-root nervi.tmux)
+set -g @plugin 'Corporis/Nervi'
 
-# or from a checkout — trampoline finds the helper and runs `nerve-tmux-surface install`
-run-shell ~/path/to/nerve/surfaces/tmux/nerve.tmux
+# or from a checkout — trampoline finds the helper and runs `nervi-tmux-surface install`
+run-shell ~/path/to/nervi/surfaces/tmux/nervi.tmux
 
 # or, if the helper is already on PATH:
-run-shell "nerve-tmux-surface install"
+run-shell "nervi-tmux-surface install"
 ```
 
 ## Keys (inside tmux)
@@ -64,17 +56,17 @@ list → `Enter` to jump → `prefix+e` or `q` to return to the agent pane →
 
 | Option | Default |
 |--------|---------|
-| `@nerve_sidebar_width` | `15%` |
-| `@nerve_sidebar_position` | `left` |
-| `@nerve_sidebar_bottom_height` | `20` |
-| `@nerve_sidebar_auto_create` | `on` |
-| `@nerve_sidebar_key` | `e` |
-| `@nerve_sidebar_close_key` | `q` |
+| `@nervi_sidebar_width` | `15%` |
+| `@nervi_sidebar_position` | `left` |
+| `@nervi_sidebar_bottom_height` | `20` |
+| `@nervi_sidebar_auto_create` | `on` |
+| `@nervi_sidebar_key` | `e` |
+| `@nervi_sidebar_close_key` | `q` |
 
 ## Verify
 
 ```bash
-./scripts/nerve.sh --verify-tmux
+./scripts/nervi.sh --verify-tmux
 ```
 
 Display only — Enter jumps to the agent pane; no approve/cancel. Notifications stay on the macOS app.

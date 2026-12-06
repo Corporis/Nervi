@@ -1,22 +1,22 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "nerve",
-  "description": "Nerve — agent status plugins that push Claude Code, Codex, and Grok sessions into a local status hub, shown in the macOS menu bar, tmux, VS Code, or Tether.",
+  "name": "nervi",
+  "description": "Nervi — agent status plugins that push Claude Code, Codex, and Grok sessions into a local status hub, shown in the macOS menu bar, tmux, VS Code, or Cordis.",
   "owner": {
-    "name": "Nerve",
+    "name": "Nervi",
     "email": "lijichen365@gmail.com"
   },
   "plugins": [
     {
-      "name": "nerve",
-      "description": "Report agent session lifecycle to the Nerve status hub (http://127.0.0.1:17890). Works with Claude Code and Codex (and Grok via Claude-compatible hooks).",
+      "name": "nervi",
+      "description": "Report agent session lifecycle to the Nervi status hub (http://127.0.0.1:17890). Works with Claude Code and Codex (and Grok via Claude-compatible hooks).",
       "author": {
-        "name": "Nerve"
+        "name": "Nervi"
       },
       "category": "productivity",
-      "source": "./plugins/nerve",
-      "homepage": "https://github.com/Roy-Kid/nerve#documentation-website",
-      "icon": "./plugins/nerve/icon.png"
+      "source": "./plugins/nervi",
+      "homepage": "https://github.com/Corporis/Nervi#documentation",
+      "icon": "./plugins/nervi/icon.png"
     }
   ]
 }

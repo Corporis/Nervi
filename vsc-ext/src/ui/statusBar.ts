@@ -7,7 +7,7 @@ import {
 } from "../model/status";
 import type { JobStore } from "../store/jobStore";
 
-export class NerveStatusBar {
+export class NerviStatusBar {
   private readonly item: vscode.StatusBarItem;
 
   constructor(
@@ -18,8 +18,8 @@ export class NerveStatusBar {
       vscode.StatusBarAlignment.Right,
       10,
     );
-    this.item.command = "nerve.showJobs";
-    this.item.name = "Nerve";
+    this.item.command = "nervi.showJobs";
+    this.item.name = "Nervi";
     store.onChange(() => this.render());
     this.render();
   }
@@ -35,22 +35,22 @@ export class NerveStatusBar {
     }
     const snapshot = this.store.snapshot();
     if (!snapshot.connected) {
-      this.item.text = "Nerve · offline";
-      this.item.tooltip = snapshot.error ?? "nerve-hub is not reachable on 127.0.0.1:17890";
+      this.item.text = "Nervi · offline";
+      this.item.tooltip = snapshot.error ?? "nervi-hub is not reachable on 127.0.0.1:17890";
       this.item.backgroundColor = undefined;
       this.item.accessibilityInformation = {
-        label: "Nerve offline",
+        label: "Nervi offline",
         role: "button",
       };
       this.item.show();
       return;
     }
     if (snapshot.jobs.length === 0) {
-      this.item.text = "Nerve";
+      this.item.text = "Nervi";
       this.item.tooltip = "No jobs";
       this.item.backgroundColor = undefined;
       this.item.accessibilityInformation = {
-        label: "Nerve, no jobs",
+        label: "Nervi, no jobs",
         role: "button",
       };
       this.item.show();
@@ -65,17 +65,17 @@ export class NerveStatusBar {
 
     if (askCount > 0) {
       this.item.text =
-        askCount === 1 ? "Nerve · your turn" : `Nerve · ${askCount} waiting`;
+        askCount === 1 ? "Nervi · your turn" : `Nervi · ${askCount} waiting`;
     } else {
-      this.item.text = `Nerve · ${statusTitle(worst).toLowerCase()}`;
+      this.item.text = `Nervi · ${statusTitle(worst).toLowerCase()}`;
     }
 
     this.item.tooltip = tooltip(snapshot.jobs, worst, askCount);
     this.item.accessibilityInformation = {
       label:
         askCount > 0
-          ? `Nerve, ${askCount} ready for you`
-          : `Nerve, ${statusTitle(worst)}`,
+          ? `Nervi, ${askCount} ready for you`
+          : `Nervi, ${statusTitle(worst)}`,
       role: "button",
     };
 
@@ -107,8 +107,8 @@ function tooltip(
   }
   const lines =
     askCount > 0
-      ? [`Nerve · ${askCount} ready for you`]
-      : [`Nerve · ${statusTitle(worst)}`];
+      ? [`Nervi · ${askCount} ready for you`]
+      : [`Nervi · ${statusTitle(worst)}`];
   for (const [status, count] of counts) {
     lines.push(`${statusTitle(status as ReturnType<typeof statusOf>)} ${count}`);
   }

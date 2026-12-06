@@ -1,0 +1,20 @@
+{
+  "name": "nervi",
+  "version": "0.3.1",
+  "description": "Push Codex / Claude-compatible agent lifecycle into the Nervi menu-bar status hub over local HTTP ingest.",
+  "author": {
+    "name": "Nervi",
+    "email": "lijichen365@gmail.com"
+  },
+  "homepage": "https://github.com/Corporis/Nervi#documentation",
+  "repository": "https://github.com/Corporis/Nervi",
+  "icon": "./icon.png",
+  "hooks": "./hooks/codex.json",
+  "keywords": [
+    "nervi",
+    "status",
+    "hooks",
+    "menu-bar",
+    "observability"
+  ]
+}

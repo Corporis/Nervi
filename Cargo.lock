@@ -2126,6 +2126,7 @@ dependencies = [
  "gpui_linux",
  "gpui_macos",
  "gpui_web",
+ "gpui_wgpu",
  "gpui_windows",
 ]
 
@@ -2189,6 +2190,7 @@ dependencies = [
  "etagere",
  "gpui",
  "gpui_util",
+ "image",
  "itertools",
  "log",
  "parking_lot",
@@ -3232,21 +3234,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "nerve-awake-helper"
+name = "nervi-awake-helper"
 version = "0.1.0"
 dependencies = [
  "libc",
- "nerve-platform",
+ "nervi-platform",
 ]
 
 [[package]]
-name = "nerve-hub"
+name = "nervi-hub"
 version = "0.1.0"
 dependencies = [
  "axum",
  "futures-core",
  "http-body-util",
- "nerve-platform",
+ "nervi-platform",
  "reqwest",
  "serde",
  "serde_json",
@@ -3259,7 +3261,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nerve-macos-surface"
+name = "nervi-macos-surface"
 version = "0.1.0"
 dependencies = [
  "async-channel",
@@ -3267,8 +3269,8 @@ dependencies = [
  "global-hotkey",
  "gpui",
  "gpui_platform",
- "nerve-platform",
- "nerve-surface-core",
+ "nervi-platform",
+ "nervi-surface-core",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -3282,7 +3284,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nerve-platform"
+name = "nervi-platform"
 version = "0.1.0"
 dependencies = [
  "percent-encoding",
@@ -3291,16 +3293,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "nerve-surface-core"
+name = "nervi-surface-core"
 version = "0.1.0"
 dependencies = [
  "axum",
  "bytes",
  "eventsource-stream",
  "futures-util",
- "nerve-hub",
- "nerve-platform",
- "nerve-surface-core",
+ "nervi-hub",
+ "nervi-platform",
+ "nervi-surface-core",
  "reqwest",
  "serde",
  "serde_json",
@@ -3313,11 +3315,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "nerve-tmux-surface"
+name = "nervi-tmux-surface"
 version = "0.1.0"
 dependencies = [
  "crossterm",
- "nerve-surface-core",
+ "nervi-surface-core",
  "ratatui",
  "serde_json",
  "time",

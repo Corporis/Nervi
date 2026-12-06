@@ -6,7 +6,7 @@ suite("hub bootstrap delegation",()=>{
   assert.equal(await launcher.ensure("hub",true),"spawned");assert.equal(await launcher.ensure("hub",true),"spawned");assert.deepEqual(calls,[["ensure"],["ensure"]]);
  });
  test("retains an incompatible protocol error",async()=>{
-  const launcher=new HubLauncher({spawn:()=>{throw new Error("Upgrade Nerve hub");}},{isServing:()=>false});
+  const launcher=new HubLauncher({spawn:()=>{throw new Error("Upgrade Nervi hub");}},{isServing:()=>false});
   assert.equal(await launcher.ensure("hub",true),"failed");assert.match(launcher.lastError!,/Upgrade/);
  });
 });

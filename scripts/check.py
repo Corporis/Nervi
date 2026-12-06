@@ -1,4 +1,4 @@
-"""Nerve's checks: one function per CI job, and the commit runs its host's.
+"""Nervi's checks: one function per CI job, and the commit runs its host's.
 
 A CI job (`.github/workflows/ci.yml`) is setup, then `scripts/check.py --job
 <name>`, and nothing else; `scripts/test_check.py` holds it to that. The
@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 # The crates the VS Code surface relies on outside a Mac: the hub and what it
 # is built from.
-PORTABLE = ["-p", "nerve-platform", "-p", "nerve-hub", "-p", "nerve-surface-core"]
+PORTABLE = ["-p", "nervi-platform", "-p", "nervi-hub", "-p", "nervi-surface-core"]
 
 
 def run(*command: str, cwd: Path = ROOT) -> None:
@@ -29,19 +29,15 @@ def macos() -> None:
     # A green `cargo test` here says nothing about a `cfg(windows)` arm this
     # target never compiles; checking it costs no Windows machine.
     run("cargo", "check", *PORTABLE, "--all-targets", "--all-features", "--target", "x86_64-pc-windows-msvc")
-    run(sys.executable, "testing/plugin/test_nerve_hook.py")
+    run(sys.executable, "testing/plugin/test_nervi_hook.py")
     run(sys.executable, "testing/plugin/test_hook_slots.py")
-    run("node", "--test", "plugins/nerve/hooks/nerve.test.js")
+    run("node", "--test", "plugins/nervi/hooks/nervi.test.js")
     run(sys.executable, "scripts/check-plugin.py")
     run(sys.executable, "scripts/check-versions.py")
     run("npm", "ci", cwd=ROOT / "vsc-ext")
     run("npm", "run", "typecheck", cwd=ROOT / "vsc-ext")
     run("npm", "test", cwd=ROOT / "vsc-ext")
-    run("node", "--test", "testing/tether/model.test.cjs")
-    run("npm", "ci", cwd=ROOT / "index")
-    run("npm", "run", "typecheck", cwd=ROOT / "index")
-    run("npm", "test", cwd=ROOT / "index")
-    run("npm", "run", "build", cwd=ROOT / "index")
+    run("node", "--test", "testing/cordis/model.test.cjs")
 
 
 JOBS = {"macos": macos}

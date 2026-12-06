@@ -7,7 +7,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
-SHIPPED = ["vsc-ext/package.json", "surfaces/tether/manifest.json", "index/package.json"]
+SHIPPED = ["vsc-ext/package.json", "surfaces/cordis/manifest.json"]
 
 
 def main() -> int:

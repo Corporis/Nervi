@@ -1,8 +1,8 @@
 # Changelog
 
-Nerve's release number is the Cargo workspace's `version`; see
+Nervi's release number is the Cargo workspace's `version`; see
 [CONTRIBUTING.md](./CONTRIBUTING.md#releasing). The marketplace plugin
-(`plugins/nerve`) is versioned on its own.
+(`plugins/nervi`) is versioned on its own.
 
 ## Unreleased
 
@@ -20,20 +20,20 @@ Nerve's release number is the Cargo workspace's `version`; see
   3:1 there. Light-mode timestamps reach 3:1.
 - Settings → About shows the hub, opens the logs folder and copies
   diagnostics. Logs are kept for 14 days.
-- A release `Nerve.app` uses the hub it ships with.
-- Nerve keeps the Mac awake while this machine's agents work, and for a few
+- A release `Nervi.app` uses the hub it ships with.
+- Nervi keeps the Mac awake while this machine's agents work, and for a few
   minutes after one asks you something; it sleeps as usual at 20% battery or
   less, when the Mac runs hot, or while paused (Settings → General → Sleep, or
   the menu's Keep Awake).
 - With the bundled helper allowed once in Login Items, a closed lid stays
   awake too, on battery as well, with a sound when it closes. First run asks.
-- The demo build job is `cargo build Nerve`.
+- The demo build job is `cargo build Nervi`.
 
 ### Hub
 
 - Requests must name a loopback host, and web pages must be loopback pages
   (403 otherwise); no response allows cross-origin reads.
-- `/v1/health` reports `release`; `nerve-hub ensure` asks an older running hub
+- `/v1/health` reports `release`; `nervi-hub ensure` asks an older running hub
   to stop (`POST /v1/shutdown`) and starts its own.
 - SIGTERM stops the hub cleanly and closes every SSH tunnel.
 - Frames carry `awake`: this machine's working count and its latest Ask.
@@ -48,10 +48,10 @@ Nerve's release number is the Cargo workspace's `version`; see
 ### tmux
 
 - Hooks sit at index 87 of each hook array and leave yours alone; `prefix+q`
-  closes only the Nerve sidebar; TPM installs with one `@plugin` line.
+  closes only the Nervi sidebar; TPM installs with one `@plugin` line.
 
 ### Distribution
 
-- `./scripts/nerve.sh --package` builds a release DMG, signed with a
+- `./scripts/nervi.sh --package` builds a release DMG, signed with a
   Developer ID and the hardened runtime when given one, notarized on request,
   with its Homebrew cask.

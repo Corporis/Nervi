@@ -50,7 +50,7 @@ suite("hub locate", () => {
   });
 
   test("falls through to PATH", () => {
-    assert.equal(locate({}, "/usr/bin/nerve-hub"), "/usr/bin/nerve-hub");
+    assert.equal(locate({}, "/usr/bin/nervi-hub"), "/usr/bin/nervi-hub");
   });
 
   test("windows install directories come from the environment", () => {
@@ -64,8 +64,8 @@ suite("hub locate", () => {
       return;
     }
     assert.deepEqual(dirs, [
-      join("C:\\Users\\me\\AppData\\Local", "Programs", "Nerve"),
-      join("C:\\Program Files", "Programs", "Nerve"),
+      join("C:\\Users\\me\\AppData\\Local", "Programs", "Nervi"),
+      join("C:\\Program Files", "Programs", "Nervi"),
     ]);
   });
 });

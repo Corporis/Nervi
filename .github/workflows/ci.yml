@@ -31,7 +31,7 @@ jobs:
         run: python3 scripts/check.py --job macos
       - uses: actions/upload-artifact@v7
         with:
-          name: nerve-tether-macos
-          path: surfaces/tether/
+          name: nervi-cordis-macos
+          path: surfaces/cordis/
           if-no-files-found: error
 

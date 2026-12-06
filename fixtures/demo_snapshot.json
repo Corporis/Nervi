@@ -5,7 +5,7 @@
     {
       "id": "demo-agent-1",
       "kind": "session",
-      "name": "nerve",
+      "name": "nervi",
       "alias": "local",
       "lifecycle": "active",
       "current": {
@@ -28,7 +28,7 @@
       },
       "location": {
         "openURL": "file:///tmp",
-        "focusHint": "Demo · nerve · session · /tmp"
+        "focusHint": "Demo · nervi · session · /tmp"
       },
       "capabilities": [],
       "actions": [
@@ -60,7 +60,7 @@
     {
       "id": "demo-build-1",
       "kind": "build",
-      "name": "cargo build Nerve",
+      "name": "cargo build Nervi",
       "alias": "local",
       "lifecycle": "active",
       "current": {

@@ -1,0 +1,12 @@
+{
+  "name": "nervi",
+  "version": "0.2.0",
+  "description": "Push Grok session lifecycle into the Nervi status hub over local HTTP ingest.",
+  "author": {
+    "name": "Nervi",
+    "email": "lijichen365@gmail.com"
+  },
+  "homepage": "https://github.com/Corporis/Nervi#documentation",
+  "icon": "./icon.png",
+  "hooks": "./hooks/grok.json"
+}

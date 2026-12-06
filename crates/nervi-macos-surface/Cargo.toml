@@ -1,0 +1,48 @@
+[package]
+name = "nervi-macos-surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# Draws the panel, the ribbon and Settings off screen to PNGs (`snapshot.rs`),
+# with sample jobs projected by the hub's own code. A dev tool, never shipped.
+snapshot = ["gpui/test-support", "gpui_platform/test-support", "nervi-surface-core/testkit"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+async-channel = "2.5"
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+nervi-surface-core = { path = "../nervi-surface-core" }
+# The closed-lid lease shared with `nervi-awake-helper`.
+nervi-platform = { path = "../nervi-platform" }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSView", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFormatter", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSUserDefaults", "NSValue"] }
+# OS notifications: the version the lock already carries for objc2 0.6.
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = "0.3"
+tracing = "0.1"
+tray-icon = { version = "0.25.1", default-features = false }
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }
+global-hotkey = "0.11.0"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Hub-projected job fixtures for the panel list tests.
+nervi-surface-core = { path = "../nervi-surface-core", features = ["testkit"] }
+# `TestAppContext`, for the row-action threading test.
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false, features = ["test-support"] }
+
+# The workspace forbids `unsafe`. A notification delegate, block observers,
+# writing the settings blob, the login item and keeping the Mac awake need a
+# little, so this crate restates the workspace lint as `deny` and allows
+# `unsafe_code` only in the modules that call them (`notifications::center`,
+# `observers`, `settings_blob`, `login_item`, `keep_awake::{assertion, power,
+# clamshell}`), with SAFETY notes.
+[lints.rust]
+unsafe_code = "deny"

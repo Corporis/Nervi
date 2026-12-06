@@ -22,7 +22,7 @@ export class AliasItem extends vscode.TreeItem {
     readonly jobs: Job[],
   ) {
     super(alias || "this machine", vscode.TreeItemCollapsibleState.Expanded);
-    this.contextValue = "nerve.alias";
+    this.contextValue = "nervi.alias";
     const worst = jobs.length ? statusOf([...jobs].sort(compareJobs)[0]!) : "inactive";
     this.iconPath = statusIcon(worst);
     this.description = String(jobs.length);
@@ -39,7 +39,7 @@ export class JobItem extends vscode.TreeItem {
     this.iconPath = statusIcon(status);
     this.description = rowDescription(job);
     this.tooltip = rowTooltip(job);
-    this.contextValue = "nerve.job";
+    this.contextValue = "nervi.job";
     this.id = job.id;
     if (isGroupJob(job)) {
       this.collapsibleState = vscode.TreeItemCollapsibleState.Collapsed;

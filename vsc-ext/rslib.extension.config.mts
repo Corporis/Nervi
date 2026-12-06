@@ -9,7 +9,7 @@ const sharedDefine = {
  * packaged `--no-dependencies`, so every import except `vscode` must
  * land in `out/extension.js`.
  *
- * Shape copied from molvis `vsc-ext/rslib.extension.config.mts`. Nerve
+ * Shape copied from molvis `vsc-ext/rslib.extension.config.mts`. Nervi
  * has no webview in v1, so this is the only bundle.
  */
 export default defineConfig({

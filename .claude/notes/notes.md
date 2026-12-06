@@ -1,13 +1,13 @@
 # Notes
 
 <!-- mol:note:topic:keep-awake -->
-## 2026-12-06 — Nerve.app keeps the Mac awake while its agents work
+## 2026-12-06 — Nervi.app keeps the Mac awake while its agents work
 
 The hub publishes `awake` in every frame (`projection::awake`): `working`
 counts this machine's own jobs in running, waiting or monitor, and `askedAt` is
 the latest `updatedAt` of its own jobs with `display.ask`. Only jobs whose
 `machineId` is the hub's count: a remote agent runs however this Mac sleeps.
-Nerve.app applies its setting to it (`keep_awake::hold`) and holds one IOKit
+Nervi.app applies its setting to it (`keep_awake::hold`) and holds one IOKit
 `PreventUserIdleSystemSleep` assertion (as `caffeinate -i`) while agents work,
 or for `keepAwakeAskMinutes` (default 5) after an Ask; `keepAwake` (default on)
 turns it off. An offline hub, a pause (`keepAwakePausedUntil`, from Settings
@@ -16,8 +16,8 @@ thermal state releases it (`keep_awake::decide`). The display still sleeps.
 
 A closed lid needs `pmset disablesleep` (the `PreventSystemSleep` assertion
 is unsupported since 10.9), so `keepAwakeLidClosed` registers the root
-LaunchDaemon `nerve-awake-helper` through `SMAppService` (user approval in
-Login Items). The app writes a lease (`/Users/Shared/Nerve/awake-lease`, Unix
+LaunchDaemon `nervi-awake-helper` through `SMAppService` (user approval in
+Login Items). The app writes a lease (`/Users/Shared/Nervi/awake-lease`, Unix
 seconds, ≤120 s ahead) while it holds; the helper honours only a plain file
 owned by the console user, marks its hold in `/var/run` for crash recovery,
 releases on SIGTERM, and on release runs `pmset sleepnow` if the lid is shut
@@ -33,17 +33,17 @@ surface performs it.
 <!-- mol:note:topic:no-legacy -->
 ## 2026-11-16 — No legacy code paths
 
-Nerve has no compatibility layer and no other app: the hub serves only protocol v2 routes (`/v1/health`, `/v1/stream`,
+Nervi has no compatibility layer and no other app: the hub serves only protocol v2 routes (`/v1/health`, `/v1/stream`,
 `/v1/frame`, `/v1/jobs`, `/v1/hook`, …) and reads only current wire names;
-machine state lives in `~/.nerve` with no migration from elsewhere; jobs are one
+machine state lives in `~/.nervi` with no migration from elsewhere; jobs are one
 per conversation with no child-row filter; the settings blob is
-`nerve.settings.v5` only; `JobStore::reap` is the one maintenance pass (local
+`nervi.settings.v5` only; `JobStore::reap` is the one maintenance pass (local
 PIDs). `/v1/snapshot` and `/v1/events` take one envelope
 (`{alias, machineKind?, jobs?, events?}`, unknown keys are a 400) and its alias
 names every job and event that has none. Declared action kinds are exact
 constants: `open`, `focus`, `copy_summary`, `open_logs`. Muted producers are
 `mutedProducerIds` in the blob and `mutedProducers` on the hub's client
-preferences. Hook tests live in `testing/plugin/`. The hub and `nerve-surface-core`
+preferences. Hook tests live in `testing/plugin/`. The hub and `nervi-surface-core`
 still build for Windows on purpose: the VS Code extension and the producers run
 there.
 
@@ -52,12 +52,12 @@ settings key or file location is not accepted, translated or migrated — it
 upgrades. Notes and comments describe the code as it is, not what it replaced.
 
 <!-- mol:note:topic:macos-app-identity -->
-## 2026-11-16 — The macOS app is Nerve.app, all GPUI
+## 2026-11-16 — The macOS app is Nervi.app, all GPUI
 
-`crates/nerve-macos-surface` is the macOS app. Bundle `target/Nerve.app`,
-`CFBundleIdentifier` `app.nerve.Nerve`, executable `Contents/MacOS/Nerve`,
-panel title "Nerve", log `nerve-macos.log`, `CFBundleShortVersionString` from
-the crate version. Build and open with `scripts/nerve.sh --run`; bundle only
+`crates/nervi-macos-surface` is the macOS app. Bundle `target/Nervi.app`,
+`CFBundleIdentifier` `app.nervi.Nervi`, executable `Contents/MacOS/Nervi`,
+panel title "Nervi", log `nervi-macos.log`, `CFBundleShortVersionString` from
+the crate version. Build and open with `scripts/nervi.sh --run`; bundle only
 with `--build-app`. GPUI is the only UI framework: there is no Swift/AppKit
 app, no preview bundle and no build switch between UIs; GPUI appears only as
 the UI library's name in code. AppKit is called only for what GPUI has no API
@@ -66,18 +66,18 @@ window to host them, keeping the panel's top edge pinned while it resizes,
 notifications, login items and power. `dev` is the development branch.
 
 Settings (`src/settings/`) is a GPUI window with five pages. The app owns
-`nerve.settings.v5`: every write goes through `settings_blob::merge`, a
+`nervi.settings.v5`: every write goes through `settings_blob::merge`, a
 read-modify-write that keeps fields it does not set. Inside the bundle the blob
 is the standard defaults (`settings_blob::suite`) — AppKit will not open a suite
 named after the app's own bundle id — and only an unbundled run opens it by
 name. The one-time notification permission explanation is the blob field
-`hasExplainedNotificationPermission`. The Tether plugin's
-`nerve://settings` opens this Settings window (`app::opens_settings`).
+`hasExplainedNotificationPermission`. The Cordis plugin's
+`nervi://settings` opens this Settings window (`app::opens_settings`).
 
 The first-run coach is a panel view (`panel::coach`); Try Demo is
 `POST /v1/demo`. Elapsed times come from the frame's `startedAt`/`endedAt` via
 `display::elapsed_since`/`elapsed_label`. The menu bar tooltip is
-`nerve_surface_core::tooltip` ("N active jobs"); the app says offline only after
+`nervi_surface_core::tooltip` ("N active jobs"); the app says offline only after
 the 8 s grace (`panel::connection::GRACE`), and an offline hub does not still
 the ribbon.
 
@@ -90,12 +90,12 @@ built from the blob (`enabled = authorized && !paused && any kind on`,
 `notifications/eligibility.rs`), raises every drained notification once with
 the hub id as the request identifier, and reports each id exactly once (a
 dropped completion reports undelivered). Open, Copy and Log plans live in
-`nerve_surface_core::open` / `action`; a Mac adds the Terminal tab by tty
+`nervi_surface_core::open` / `action`; a Mac adds the Terminal tab by tty
 (`extensions.terminal`) and `ssh://Host`. A banner click performs the row's
 Open (`app::open_from_notification`).
 
 Settings changes from other processes arrive by polling the blob's bytes every
-2 s (`settings_watch`): KVO cannot observe `nerve.settings.v5` (dots are a key
+2 s (`settings_watch`): KVO cannot observe `nervi.settings.v5` (dots are a key
 path) and `NSUserDefaultsDidChangeNotification` is in-process only.
 
 <!-- mol:note:topic:notification-roles -->
@@ -115,16 +115,16 @@ appear in `/v1/health` `notifying`; `watchers` counts every connection.
 `<LocalHostName>.local`, else the whole `hostname`, lowercased), and
 `apply_remote` writes the `~/.ssh/config` Host that reached a remote machine.
 `~/.ssh/config` is the single source: the stanza decides where `ssh` lands, so
-the hub and a Tether tab opened with the same stanza name the same machine.
+the hub and a Cordis tab opened with the same stanza name the same machine.
 
 Why: a Mac's kernel hostname follows its network, and a remote hub's own name
 for itself is not the Host a tab was opened with.
 
 "Is this job remote" is `extensions.sshHost` — set only by federation — in
-every surface (`nerve_surface_core::machine::ssh_host`, `sshHost` in
+every surface (`nervi_surface_core::machine::ssh_host`, `sshHost` in
 `vsc-ext`). A tmux ssh pane reaches a job's machine when its destination is
 that Host, by name alone. Machine identity and the machine list live in
-`~/.nerve` (`machine-id`, `machines.json`).
+`~/.nervi` (`machine-id`, `machines.json`).
 
 Known gaps: a Host that load-balances login nodes can land the hub on another
 node than the tab, unless the config shares a ControlMaster; and on a shared
@@ -136,7 +136,7 @@ node than the tab, unless the config shares a ControlMaster; and on a shared
 `hook::map::map_event` is the only mapper. `fixtures/hook-events/` is the
 contract: each case is `{name}.json` plus `{name}.facets.json` of normalized
 facets (every key present, absent → `null`, `ended` → `false`,
-`current.startedAt` stripped). `crates/nerve-hub/tests/hook_mapping.rs` diffs
+`current.startedAt` stripped). `crates/nervi-hub/tests/hook_mapping.rs` diffs
 the mapper against every fixture.
 
 **Rule**: contested semantics have one answer. `permissiondenied` ≡
@@ -177,9 +177,9 @@ down.
 ## 2026-09-18 — Debug logs: tracing + VS Code channel
 
 The hub and every Rust surface, the macOS app included, use `tracing` (stderr +
-daily file under the OS log dir: `nerve-hub.log`, `nerve-macos.log`,
-`nerve-tmux.log`; `RUST_LOG` / `nerve-hub serve --verbose`). VS Code uses a log
-OutputChannel named Nerve. No prompt bodies. Spawners discard hub stdio — the
+daily file under the OS log dir: `nervi-hub.log`, `nervi-macos.log`,
+`nervi-tmux.log`; `RUST_LOG` / `nervi-hub serve --verbose`). VS Code uses a log
+OutputChannel named Nervi. No prompt bodies. Spawners discard hub stdio — the
 hub writes its own file.
 
 <!-- mol:note:topic:grok-loopback-ssrf -->
@@ -187,19 +187,19 @@ hub writes its own file.
 
 Grok's HTTP hook runner refuses loopback and non-HTTPS URLs (SSRF), so
 `http://127.0.0.1:17890/v1/hook` would be dropped fail-open. Grok hooks are
-`command` → `hooks/grok-post.js`, which forwards the raw event like `nerve.js`.
+`command` → `hooks/grok-post.js`, which forwards the raw event like `nervi.js`.
 
 <!-- mol:note:topic:notify-lease -->
 ## 2026-09-18 — One hub; notifications broadcast (2026-11-16)
 
-`nerve-hub ensure` probes `/v1/health` (service `nerve`, protocol 2) and starts
+`nervi-hub ensure` probes `/v1/health` (service `nervi`, protocol 2) and starts
 the hub detached when nothing serves; 17890 is the lock. A second
-`nerve-hub serve` that loses the bind exits `AlreadyRunning`.
+`nervi-hub serve` that loses the bind exits `AlreadyRunning`.
 
 The hub never talks to an OS notification API. It names SSE connections
 (`?surface=`) and sends each notification to every executor instance
 (`notifications=true`) whose own preferences accept it — no owner election, no
-policy, no `/v1/notify`. A one-owner rule silenced Tether whenever Nerve.app
+policy, no `/v1/notify`. A one-owner rule silenced Cordis whenever Nervi.app
 ran; each surface already has its own switches, so double banners are the
 user's choice to turn off there. `/v1/health` lists `watchers` and the
 `notifying` labels.
@@ -207,25 +207,25 @@ user's choice to turn off there. `/v1/health` lists `watchers` and the
 <!-- mol:note:topic:shared-crates -->
 ## 2026-09-17 — Shared crates and cross-platform rules
 
-**Crate split.** `nerve-platform` (leaf: wire paths, pid liveness) →
-`nerve-surface-core` (frames, status, grouping, hub client, ribbon weights) →
-the surfaces. `nerve-hub` depends on `nerve-platform` only, never on surface
+**Crate split.** `nervi-platform` (leaf: wire paths, pid liveness) →
+`nervi-surface-core` (frames, status, grouping, hub client, ribbon weights) →
+the surfaces. `nervi-hub` depends on `nervi-platform` only, never on surface
 code, yet shares the `openURL` encoder with every decoder.
-`nerve-tmux-surface` keeps only tmux (panes, ps, ssh, ratatui, `summary.rs`).
+`nervi-tmux-surface` keeps only tmux (panes, ps, ssh, ratatui, `summary.rs`).
 
 **The `unsafe` exceptions.** `unsafe_code = "forbid"` cannot be relaxed by an
-inner `#[allow]`, so `nerve-platform` (process probes in `src/pid/`) and
-`nerve-macos-surface` (AppKit/UserNotifications FFI) opt out of
+inner `#[allow]`, so `nervi-platform` (process probes in `src/pid/`) and
+`nervi-macos-surface` (AppKit/UserNotifications FFI) opt out of
 `[lints] workspace = true` and restate the lints with `deny`. The root
 manifest lists both; there are no others.
 
 **Paths are classified by shape, never by host.** A Mac renders a Windows
 producer's jobs through a tunnel, so `Path::is_absolute` and `MAIN_SEPARATOR`
-are wrong. `nerve_platform::path` decides `Posix | Windows` from the string.
+are wrong. `nervi_platform::path` decides `Posix | Windows` from the string.
 The POSIX output of `to_file_uri` is frozen by golden test.
 
 **Windows PID: no climb.** `hooks.json` uses exec form, so on Windows
-`process.ppid` already is the agent host (`nerve.js` `agentPid`); the POSIX
+`process.ppid` already is the agent host (`nervi.js` `agentPid`); the POSIX
 climb exists only to see past a shell wrapper.
 
 **Codex on Windows** uses `commandWindows` (`py -3 …`), because `python3` there
@@ -265,7 +265,7 @@ is in the editor, the agent is already a terminal or sidebar in this window.
 
 **Rule**: `vsc-ext/` consumes `GET /v1/stream?surface=vscode`. Native chrome
 only (status bar + Activity Bar tree). No reverse control. It may start the hub
-through `nerve-hub ensure` (`nerve.hub.spawn`) and never stops it. Focus ranks
+through `nervi-hub ensure` (`nervi.hub.spawn`) and never stops it. Focus ranks
 pid → this window's terminal, then cwd → here, then folder; a foreign pid or
 `file://` is never compared locally. Default filter is All. Status comes from
 the hub's `display`. Build is rslib/rspack, extension-host bundle only.
@@ -280,17 +280,14 @@ background shell/subagent still executing is **Running**; a monitor-only queue
 (`current.type=monitor`, `outcome=partial`) is **Monitor**. Chrome stays
 gray/slate.
 
-**Surfaces**: `nerve_surface_core::palette` is the one source (tmux `colors.rs`
-maps it to xterm-256, macOS `preferences`); the site's `statusMeta` mirrors it.
-tmux summary tokens: `{ask}` is the soft "ready for you" count in the default
-`@nerve_status_format`; `{attention}`, `{waiting}` and `{monitor}` are
-available.
+**Surfaces**: `nervi_surface_core::palette` is the one source (tmux `colors.rs`
+maps it to xterm-256, macOS `preferences`).
 
 <!-- mol:note:topic:arch-hub-topology -->
 ## 2026-08-23 — State hub topology
 
-**Rule**: state authority is the standalone `nerve-hub` daemon
-(`crates/nerve-hub`, fixed `127.0.0.1:17890`, port bind = single-instance
+**Rule**: state authority is the standalone `nervi-hub` daemon
+(`crates/nervi-hub`, fixed `127.0.0.1:17890`, port bind = single-instance
 lock). Surfaces hold a `GET /v1/stream` SSE connection; connection counts are
 for routing only and never stop the daemon. Surfaces are frame-fed read-only
 views. Producers never spawn the hub.
@@ -315,8 +312,8 @@ follows; walk into a pane and the highlight follows you
 (`panes::pids_on_tty` + `state::job_running_as`). A pane already in the
 sidebar's window is never swapped. Swaps are coalesced (`sync_preview` once per
 tick); the memo is keyed on `(job id, pid)`; a pane carries
-`@nerve_preview_owner` while a sidebar shows it; a swap is recorded in
-`@nerve_preview_swap` so `prefix+q` or the next start undoes a stranded one.
+`@nervi_preview_owner` while a sidebar shows it; a swap is recorded in
+`@nervi_preview_swap` so `prefix+q` or the next start undoes a stranded one.
 `Enter` settles (`PanePreview::settle`) instead of forgetting what it showed.
 
 **Rule**: a job on another machine matches the pane running ssh to its Host
@@ -330,15 +327,15 @@ mirrors a window tree for an emulator; this needs one "select that window".
 
 **Rule**: `prefix + e` on a window without a sidebar opens it focused;
 auto-create stays unfocused. `prefix + q` closes and selects the pane the
-sidebar interrupted (`@nerve_sidebar_return`). `auto-close` kills a window only
+sidebar interrupted (`@nervi_sidebar_return`). `auto-close` kills a window only
 when the sidebar is the last pane (`only_sidebar_remains`). Unit tests build
 `AppState` with `PanePreview::detached()` so `cargo test` inside tmux cannot
 move real panes.
 
 ## 2026-08-23 — Hub and tmux performance rules
 
-- Hub, tmux helper and wiring are Rust; `surfaces/tmux/nerve.tmux` is a
-  fail-open trampoline that `exec`s `nerve-tmux-surface install`.
+- Hub, tmux helper and wiring are Rust; `surfaces/tmux/nervi.tmux` is a
+  fail-open trampoline that `exec`s `nervi-tmux-surface install`.
 - Hub runtime is `#[tokio::main(flavor = "current_thread")]`; frames are
   coalesced in a 150 ms window (`broadcaster::WINDOW`).
 - A frame serialises `JobsSeq` straight from the store — no intermediate
@@ -347,24 +344,13 @@ move real panes.
   ratatui draws on input, a new snapshot, or once a second.
 - tmux: one `ps -ax` snapshot answers pid→tty, tty→pids and ssh destinations;
   the Git panel is one `status --porcelain=v1 -b`.
-- `nerve_platform::path::percent_decode` decodes into bytes, then UTF-8 —
+- `nervi_platform::path::percent_decode` decodes into bytes, then UTF-8 —
   never byte-as-char.
-- `scripts/nerve.sh` keeps EXIT-trap state at script scope.
-
-## 2026-08-23 — Site styling is Tailwind v4
-
-- **One token source**: `@theme` in `index/src/styles/theme.css` (colours,
-  fonts, `--container-page`, shadows, easing, breakpoints `lap`/`wide`).
-- **Components carry their own layout** as utilities; shared recipes
-  (`homeLink`, `sectionTitle`) live in `lib/ui.ts`, plus `@utility focus-ring`.
-- **What stays CSS**: the device mockup `styles/mac-preview.css` (pseudo-elements
-  and keyframes), inside `@layer components` — un-layered CSS beats every
-  Tailwind layer.
-- Tests assert structure and `aria-current`, not class names.
+- `scripts/nervi.sh` keeps EXIT-trap state at script scope.
 
 ## 2026-07-23 — Focus, never reverse control
 
-- Nerve does not approve, submit input or chat. It makes attention clear and
+- Nervi does not approve, submit input or chat. It makes attention clear and
   Focus first-class.
 - `location.openURL`: IDE deep link when the host is an IDE, else a `file://`
   workspace URI; `focusHint` = producer · project · host · path.
@@ -394,21 +380,20 @@ chosen in Settings → General, gated by `animationsEnabled` and Reduce Motion.
   local process ends `process_gone`.
 - No manual Dismiss — only the paths above.
 
-## 2026-07-22 — Public docs on the website only
+## 2026-07-22 — Public docs (website removed 2026-12-06)
 
-- Product handbook is `index/src/docs/content.ts` with routes under `/docs/*`;
-  there is no repo `docs/`.
-- Root and plugin READMEs are short pointers to the site.
+- Each part's README is its handbook, indexed in the root README; there is no
+  repo `docs/` and no website.
 - One job per conversation; subagents only refine the main `current`; tool
   noise with `agent_id` set is ignored (except permission / lifecycle brackets).
 
-## Tether list is drawn by Tether (2026-11-16)
+## Cordis list is drawn by Cordis (2026-11-16)
 
-The Tether plugin has no HTML view. Its background page sends the job list with
-`panel.set` (`model.panel`); Tether draws it as a menu over the ribbon, left
+The Cordis plugin has no HTML view. Its background page sends the job list with
+`panel.set` (`model.panel`); Cordis draws it as a menu over the ribbon, left
 edge on the ribbon, with the component its own host picker is built from
-(`tether_ui::menu` / `MenuView`, fed by `Plugin::status_panel`). Presses come back as `panel` events with ids from `model.panel`'s
-`presses` map. An HTML panel drifted from Tether's look on every Tether change,
+(`cordis_ui::menu` / `MenuView`, fed by `Plugin::status_panel`). Presses come back as `panel` events with ids from `model.panel`'s
+`presses` map. An HTML panel drifted from Cordis's look on every Cordis change,
 so a list-and-status plugin uses the host's vocabulary (dot, text, header,
 divider, button); a plugin that truly needs its own drawing is the exception.
 No `host.menu`: grouping is a toolbar button that steps through the modes.
@@ -449,16 +434,16 @@ No `host.menu`: grouping is a toolbar button that steps through the modes.
 - **Web pages are refused** (`guard::same_machine_only`): no CORS header;
   `Host` must be a loopback name (any port: federation reaches a remote hub
   through a forward on a random one); a non-loopback `Origin` gets 403. No
-  client of the hub is a browser — Tether's network goes through its host.
+  client of the hub is a browser — Cordis's network goes through its host.
 - **SIGTERM stops the hub like Ctrl-C**, and `serve` stops every machine
   connection before returning so no `ssh -N` outlives it.
 - **Anonymous sessions** are `anon-<FNV-1a of the cwd>`; stable across builds.
 - **Poisoned locks are recovered** everywhere in the hub, federation included.
 - **Per-instance notification preferences** are trimmed to connected
   instances past 64 entries (each surface launch is a new instance).
-- **tmux install** keeps the user's hooks (Nerve's sit at index 87) and
+- **tmux install** keeps the user's hooks (Nervi's sit at index 87) and
   `prefix+q` stays `display-panes` outside a focused sidebar. The repo-root
-  `nerve.tmux` is TPM's entry.
+  `nervi.tmux` is TPM's entry.
 - **Terminal tab**: Terminal and iTerm2 by tty, then Ghostty 1.3+ by folder
   (only when exactly one Ghostty terminal has it). Values go to `osascript`
   as argv.
@@ -466,7 +451,7 @@ No `host.menu`: grouping is a toolbar button that steps through the modes.
 ## 2026-12-05 — Hub upgrade, caps and contrast
 
 - **Upgrade handshake.** `/v1/health` carries `release` (the crate version;
-  `version` stays the pinned contract literal). `nerve-hub ensure` asks a hub
+  `version` stays the pinned contract literal). `nervi-hub ensure` asks a hub
   of a strictly older release to stop (`POST /v1/shutdown`) and starts its
   own; equal or newer is reused, so two installs never take turns. While the
   old hub exits only a refused connection ends the wait.
@@ -487,10 +472,10 @@ No `host.menu`: grouping is a toolbar button that steps through the modes.
   before AppKit placed it (opened off the bottom-left), and the last coach
   page was taller than the default panel (Done unreachable). Both fixed.
 - **Per-app appearance for screenshots** without touching the user's system:
-  `open Nerve.app --args -NSRequiresAquaSystemAppearance YES` (light),
+  `open Nervi.app --args -NSRequiresAquaSystemAppearance YES` (light),
   `-AppleInterfaceStyle Dark`, `-AppleAccentColor <n>`. Drive the panel with
   System Events `AXPress` on its labelled buttons.
 - **Release bundle** (`--package`): release profile, hub signed before the
-  app, hardened runtime + `Nerve.entitlements` with a Developer ID, DMG and a
+  app, hardened runtime + `Nervi.entitlements` with a Developer ID, DMG and a
   generated cask. A release app ranks its bundled hub first.
 - **No in-app updater**: Homebrew updates the app; `ensure` updates the hub.

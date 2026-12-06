@@ -5,7 +5,7 @@ suite("frame", () => {
   test("decodes jobs and departed", () => {
     const frame = parseFrame(
       JSON.stringify({ protocolVersion:2,
-        jobs: [{ id: "a", name: "nerve", lifecycle: "active" }],
+        jobs: [{ id: "a", name: "nervi", lifecycle: "active" }],
         departed: [{ id: "b", lifecycle: "ended", outcome: "success" }],
       }),
     );

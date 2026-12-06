@@ -9,7 +9,7 @@ function job(value: Record<string, unknown>): Job {
 }
 
 const local = {
-  workspaceFolders: ["/Users/me/work/nerve"],
+  workspaceFolders: ["/Users/me/work/nervi"],
   terminals: [] as { processId?: number }[],
 };
 
@@ -19,7 +19,7 @@ const onArrhenius = { alias: "arrhenius1", extensions: { sshHost: "Arrhenius" } 
 suite("focus ranking", () => {
   test("pid matching a terminal wins", () => {
     const target = rankFocus(
-      job({ extensions: { pid: 99 }, context: { workspace: "/Users/me/work/nerve" } }),
+      job({ extensions: { pid: 99 }, context: { workspace: "/Users/me/work/nervi" } }),
       { ...local, terminals: [{ processId: 99 }] },
     );
     assert.deepEqual(target, { kind: "terminal", processId: 99 });
@@ -27,7 +27,7 @@ suite("focus ranking", () => {
 
   test("a workspace hit is here", () => {
     const target = rankFocus(
-      job({ context: { workspace: "/Users/me/work/nerve" } }),
+      job({ context: { workspace: "/Users/me/work/nervi" } }),
       local,
     );
     assert.deepEqual(target, { kind: "here" });

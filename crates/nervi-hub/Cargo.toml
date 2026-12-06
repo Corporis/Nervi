@@ -1,0 +1,67 @@
+[package]
+name = "nervi-hub"
+description = "Cross-platform status hub daemon for Nervi surfaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "nervi-hub"
+path = "src/main.rs"
+
+[dependencies]
+# Default features carry `tokio`, which is what gates `axum::serve` and
+# `axum::response::sse` (the `GET /v1/stream` surface).
+axum = "0.8"
+tokio = { version = "1", features = [
+    # One thread is the whole daemon: a handful of loopback connections and a
+    # 150 ms frame pump. `rt-multi-thread` would start a worker pool for a
+    # process whose work never leaves this thread.
+    "rt",
+    "macros",
+    "signal",
+    "time",
+    "net",
+    # `sync` carries the three primitives the runtime is built from: `watch`
+    # (surface count, exit decision), `broadcast` (frame fan-out) and `mpsc`
+    # (one connection's queue).
+    "sync",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Single time library for the whole crate: ISO8601 with second precision.
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde"] }
+# The `Stream` trait `axum::response::Sse` takes. Already in the tree as an axum
+# dependency: naming it here adds no crate, only the trait `GET /v1/stream`
+# implements for its response body.
+futures-core = "0.3"
+# Path semantics for the `openURL` half of the hook contract (the surfaces
+# decode what `hook::build` encodes here) and the reaper's liveness probe.
+# Both are OS-shaped, and the probe is the one place in the repo that needs
+# `unsafe`, so it lives behind this crate's audited boundary rather than here.
+nervi-platform = { path = "../nervi-platform" }
+# One blocking POST, for the `nervi-hub hook` forwarder. A total timeout is the
+# right shape here — unlike the surfaces' endless stream, this request either
+# finishes quickly or the agent should not be waiting on it.
+reqwest = { version = "0.13", default-features = false, features = ["blocking"] }
+# Structured logs on stderr and a daily file under the OS log directory.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+
+[dev-dependencies]
+# Contract tests drive the `Router` directly with `ServiceExt::oneshot`, so no
+# port is ever bound and a running Nervi on 17890 cannot interfere.
+tower = { version = "0.5", features = ["util"] }
+# Collecting a response body into bytes (`BodyExt::collect`).
+http-body-util = "0.1"
+# Two test-only tokio features, unified with the runtime dependency above:
+# `io-util` for the hand-written SSE client in `tests/sse_stream.rs` (line reads
+# over a raw `TcpStream`, so no HTTP client crate enters the tree), and
+# `test-util` for the paused clock `tests/lifecycle.rs` runs on.
+tokio = { version = "1", features = ["io-util", "test-util"] }

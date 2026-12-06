@@ -28,6 +28,6 @@ suite("job store", () => {
   });
   test("protocol errors are visible even before the first successful frame", () => {
     const store = new JobStore();let changes=0;store.onChange(()=>changes++);
-    store.setOffline("Upgrade Nerve hub");assert.equal(changes,1);assert.match(store.snapshot().error!,/Upgrade/);
+    store.setOffline("Upgrade Nervi hub");assert.equal(changes,1);assert.match(store.snapshot().error!,/Upgrade/);
   });
 });

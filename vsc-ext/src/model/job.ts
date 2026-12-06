@@ -291,7 +291,7 @@ export function parseFrame(raw: string): Frame {
   if (!record) {
     throw new Error("frame is not an object");
   }
-  if (record.protocolVersion !== 2) throw new Error("Upgrade Nerve hub: protocol version 2 required");
+  if (record.protocolVersion !== 2) throw new Error("Upgrade Nervi hub: protocol version 2 required");
   const jobs = Array.isArray(record.jobs)
     ? record.jobs.map(parseJob).filter((job): job is Job => job !== undefined)
     : [];

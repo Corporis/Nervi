@@ -9,7 +9,7 @@ export class AskToast {
       ? await vscode.window.showWarningMessage(message, "Open")
       : await vscode.window.showInformationMessage(message, "Open");
     if (selected === "Open" && job) {
-      vscode.window.setStatusBarMessage(`Nerve: ${await performFocus(job)}`,2500);
+      vscode.window.setStatusBarMessage(`Nervi: ${await performFocus(job)}`,2500);
     }
   }
 }

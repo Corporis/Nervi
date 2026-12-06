@@ -1,8 +1,8 @@
 import * as vscode from "vscode";
 
-/** VS Code log output channel. Open via Output → Nerve. */
-export type NerveLog = vscode.LogOutputChannel;
+/** VS Code log output channel. Open via Output → Nervi. */
+export type NerviLog = vscode.LogOutputChannel;
 
-export function createNerveLog(): NerveLog {
-  return vscode.window.createOutputChannel("Nerve", { log: true });
+export function createNerviLog(): NerviLog {
+  return vscode.window.createOutputChannel("Nervi", { log: true });
 }

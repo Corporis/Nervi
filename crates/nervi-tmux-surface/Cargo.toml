@@ -1,0 +1,50 @@
+[package]
+name = "nervi-tmux-surface"
+description = "tmux sidebar surface for the Nervi hub"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# The library is what `tests/` drives; the binary is a thin composition root.
+[lib]
+name = "nervi_tmux_surface"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nervi-tmux-surface"
+path = "src/main.rs"
+
+[features]
+# The sidebar over sample jobs projected by the hub's own code, for a picture
+# of it in a real tmux window (`snapshot.rs`). A dev tool, never shipped.
+snapshot = ["nervi-surface-core/testkit"]
+
+[dependencies]
+# Everything this surface does that is not drawing a terminal.
+nervi-surface-core = { path = "../nervi-surface-core" }
+# Ad-hoc JSON the terminal side reads directly: tmux pane metadata and
+# preview payloads. Frame decoding itself lives in
+# `nervi-surface-core`.
+serde_json = "1"
+# The wire is ISO8601 second-precision `Z` (`crates/nervi-hub/src/model/time.rs`),
+# so the same date library the hub already pulls in parses it here. Every
+# feature named below is already enabled by `nervi-hub`, so this adds no crate
+# to the tree and no new resolution.
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde"] }
+ratatui = "0.30"
+crossterm = "0.29"
+unicode-width = "0.2"
+
+# No `tokio` and no HTTP client, on purpose. One long-lived SSE connection
+# (`nervi_surface_core::stream`) plus occasional `tmux` calls is a
+# single-thread blocking workload; an async runtime here would buy nothing and
+# would make every unit test need an executor.
+
+[dev-dependencies]
+# Frame fixtures shared with every other surface's suite.
+nervi-surface-core = { path = "../nervi-surface-core", features = ["testkit"] }

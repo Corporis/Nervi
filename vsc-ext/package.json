@@ -1,21 +1,22 @@
 {
-  "name": "nerve",
-  "displayName": "Nerve",
+  "name": "nervi",
+  "displayName": "Nervi",
   "description": "Agent and job status for this editor. A peer surface of the macOS ribbon and the tmux sidebar: same hub, same stream, Focus lands in this window.",
   "version": "0.1.0",
   "publisher": "roykid",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Roy-Kid/nerve"
+    "url": "https://github.com/Corporis/Nervi"
   },
-  "homepage": "https://github.com/Roy-Kid/nerve",
+  "homepage": "https://github.com/Corporis/Nervi",
   "bugs": {
-    "url": "https://github.com/Roy-Kid/nerve/issues"
+    "url": "https://github.com/Corporis/Nervi/issues"
   },
-  "icon": "image/nerve-icon.png",
+  "icon": "image/nervi-icon.png",
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.90.0",
+    "node": ">=26"
   },
   "categories": [
     "Other"
@@ -35,158 +36,162 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "nerve",
-          "title": "Nerve",
-          "icon": "image/nerve-activitybar.svg"
+          "id": "nervi",
+          "title": "Nervi",
+          "icon": "image/nervi-activitybar.svg"
         }
       ]
     },
     "views": {
-      "nerve": [
+      "nervi": [
         {
-          "id": "nerve.jobs",
+          "id": "nervi.jobs",
           "name": "Jobs"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "nerve.jobs",
-        "contents": "Nerve: offline\nThe hub is not reachable yet. The extension retries on its own.\n[Reconnect](command:nerve.reconnect)",
-        "when": "nerve.connection == offline"
+        "view": "nervi.jobs",
+        "contents": "Nervi: offline\nThe hub is not reachable yet. The extension retries on its own.\n[Reconnect](command:nervi.reconnect)",
+        "when": "nervi.connection == offline"
       },
       {
-        "view": "nerve.jobs",
-        "contents": "Nerve: no jobs\nThe hub is up but nothing is reporting.",
-        "when": "nerve.connection == empty"
+        "view": "nervi.jobs",
+        "contents": "Nervi: no jobs\nThe hub is up but nothing is reporting.",
+        "when": "nervi.connection == empty"
       },
       {
-        "view": "nerve.jobs",
-        "contents": "No jobs in this folder\n[Show all jobs](command:nerve.filterAll)",
-        "when": "nerve.connection == emptyFolder"
+        "view": "nervi.jobs",
+        "contents": "No jobs in this folder\n[Show all jobs](command:nervi.filterAll)",
+        "when": "nervi.connection == emptyFolder"
       }
     ],
     "commands": [
       {
-        "command": "nerve.showJobs",
-        "title": "Nerve: Show Jobs"
+        "command": "nervi.showJobs",
+        "title": "Nervi: Show Jobs"
       },
       {
-        "command": "nerve.focusJob",
-        "title": "Nerve: Focus Job",
+        "command": "nervi.focusJob",
+        "title": "Nervi: Focus Job",
         "icon": "$(target)"
       },
       {
-        "command": "nerve.focusJobQuick",
-        "title": "Nerve: Focus Job…"
+        "command": "nervi.focusJobQuick",
+        "title": "Nervi: Focus Job…"
       },
       {
-        "command": "nerve.copyLocation",
-        "title": "Nerve: Copy Location",
+        "command": "nervi.copyLocation",
+        "title": "Nervi: Copy Location",
         "icon": "$(copy)"
       },
       {
-        "command": "nerve.copySummary",
-        "title": "Nerve: Copy Summary"
+        "command": "nervi.copySummary",
+        "title": "Nervi: Copy Summary"
       },
       {
-        "command": "nerve.reconnect",
-        "title": "Nerve: Reconnect",
+        "command": "nervi.reconnect",
+        "title": "Nervi: Reconnect",
         "icon": "$(refresh)"
       },
       {
-        "command": "nerve.filterAll",
-        "title": "Nerve: Filter All"
+        "command": "nervi.filterAll",
+        "title": "Nervi: Filter All",
+        "icon": "$(list-flat)"
       },
       {
-        "command": "nerve.filterAttention",
-        "title": "Nerve: Filter Attention"
+        "command": "nervi.filterAttention",
+        "title": "Nervi: Filter Attention",
+        "icon": "$(bell-dot)"
       },
       {
-        "command": "nerve.filterRunning",
-        "title": "Nerve: Filter Running"
+        "command": "nervi.filterRunning",
+        "title": "Nervi: Filter Running",
+        "icon": "$(play-circle)"
       },
       {
-        "command": "nerve.filterFolder",
-        "title": "Nerve: Filter This Folder"
+        "command": "nervi.filterFolder",
+        "title": "Nervi: Filter This Folder",
+        "icon": "$(folder)"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "nerve.focusJob",
+          "command": "nervi.focusJob",
           "when": "false"
         }
       ],
       "view/title": [
         {
-          "command": "nerve.filterAll",
-          "when": "view == nerve.jobs",
+          "command": "nervi.filterAll",
+          "when": "view == nervi.jobs",
           "group": "navigation@1"
         },
         {
-          "command": "nerve.filterAttention",
-          "when": "view == nerve.jobs",
+          "command": "nervi.filterAttention",
+          "when": "view == nervi.jobs",
           "group": "navigation@2"
         },
         {
-          "command": "nerve.filterRunning",
-          "when": "view == nerve.jobs",
+          "command": "nervi.filterRunning",
+          "when": "view == nervi.jobs",
           "group": "navigation@3"
         },
         {
-          "command": "nerve.filterFolder",
-          "when": "view == nerve.jobs",
+          "command": "nervi.filterFolder",
+          "when": "view == nervi.jobs",
           "group": "navigation@4"
         },
         {
-          "command": "nerve.reconnect",
-          "when": "view == nerve.jobs",
+          "command": "nervi.reconnect",
+          "when": "view == nervi.jobs",
           "group": "navigation@5"
         }
       ],
       "view/item/context": [
         {
-          "command": "nerve.focusJob",
-          "when": "view == nerve.jobs && viewItem == nerve.job",
+          "command": "nervi.focusJob",
+          "when": "view == nervi.jobs && viewItem == nervi.job",
           "group": "inline"
         },
         {
-          "command": "nerve.focusJob",
-          "when": "view == nerve.jobs && viewItem == nerve.job",
+          "command": "nervi.focusJob",
+          "when": "view == nervi.jobs && viewItem == nervi.job",
           "group": "1_open"
         },
         {
-          "command": "nerve.copyLocation",
-          "when": "view == nerve.jobs && viewItem == nerve.job",
+          "command": "nervi.copyLocation",
+          "when": "view == nervi.jobs && viewItem == nervi.job",
           "group": "2_copy"
         },
         {
-          "command": "nerve.copySummary",
-          "when": "view == nerve.jobs && viewItem == nerve.job",
+          "command": "nervi.copySummary",
+          "when": "view == nervi.jobs && viewItem == nervi.job",
           "group": "2_copy"
         }
       ]
     },
     "configuration": {
-      "title": "Nerve",
+      "title": "Nervi",
       "properties": {
-        "nerve.statusBar.enabled": {
+        "nervi.statusBar.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Show the Nerve item in the status bar."
+          "description": "Show the Nervi item in the status bar."
         },
-        "nerve.badge.enabled": {
+        "nervi.badge.enabled": {
           "type": "boolean",
           "default": true,
           "description": "Show an Activity Bar badge for Ask (your turn / review / approval) and problem jobs."
         },
-        "nerve.notifications.ask": {
+        "nervi.notifications.ask": {
           "type": "boolean",
           "default": true,
           "description": "Show a gentle in-editor toast when an agent needs input, review, or a decision. System notification banners stay on the macOS app."
         },
-        "nerve.filter": {
+        "nervi.filter": {
           "type": "string",
           "enum": [
             "all",
@@ -197,10 +202,10 @@
           "default": "all",
           "description": "Job list filter. Default is the full hub set; This folder is a filter, not the default view."
         },
-        "nerve.hub.spawn": {
+        "nervi.hub.spawn": {
           "type": "boolean",
           "default": true,
-          "description": "Start nerve-hub when nothing answers 127.0.0.1:17890."
+          "description": "Start nervi-hub when nothing answers 127.0.0.1:17890."
         }
       }
     }
@@ -211,6 +216,7 @@
     "clean": "npm-run-all clean:out clean:out-test",
     "build:extension": "rslib build -c rslib.extension.config.mts",
     "build": "npm run clean:out && npm run build:extension",
+    "build:snapshot": "rslib build -c rslib.snapshot.config.mts",
     "watch:extension": "rslib build --watch -c rslib.extension.config.mts",
     "watch:typecheck": "tsc --noEmit --watch",
     "watch": "npm-run-all -p watch:extension watch:typecheck",
@@ -219,7 +225,7 @@
     "package:prepare": "cross-env NODE_ENV=production npm run build",
     "package": "npm run package:prepare",
     "vscode:prepublish": "npm run package",
-    "test:compile": "npm run clean:out-test && cargo build --manifest-path ../Cargo.toml -p nerve-hub --example project && tsc --project tsconfig.test.json",
+    "test:compile": "npm run clean:out-test && cargo build --manifest-path ../Cargo.toml -p nervi-hub --example project && tsc --project tsconfig.test.json",
     "test:unit:run": "mocha --ui tdd \"out-test/tests/unit/**/*.test.js\"",
     "test:unit": "npm-run-all test:compile test:unit:run",
     "test": "npm run test:unit"
@@ -236,6 +242,5 @@
     "typescript": "^7.0.2"
   },
   "private": true,
-  "packageManager": "npm@12.1.0",
-  "engines": { "node": ">=26" }
+  "packageManager": "npm@12.1.0"
 }

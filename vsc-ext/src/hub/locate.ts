@@ -8,14 +8,14 @@ const IS_WINDOWS = process.platform === "win32";
  * The binary to look for. Windows needs the suffix for both `PATH` lookup and
  * `statSync` — without it nothing is ever found.
  */
-export const HUB_BINARY = IS_WINDOWS ? "nerve-hub.exe" : "nerve-hub";
+export const HUB_BINARY = IS_WINDOWS ? "nervi-hub.exe" : "nervi-hub";
 
 /**
  * Install directories to try ahead of `~/.cargo/bin` and ahead of `PATH`.
  *
  * The Windows entries are where an installer would put it, and are provisional
  * until that story is settled; `~/.cargo/bin` and `PATH` are what actually find
- * it until then. Mirrors `nerve_surface_core::locate`.
+ * it until then. Mirrors `nervi_surface_core::locate`.
  */
 export function platformFixedDirectories(
   env: NodeJS.ProcessEnv = process.env,
@@ -24,7 +24,7 @@ export function platformFixedDirectories(
   return ["LOCALAPPDATA", "ProgramFiles"]
     .map((key) => env[key])
     .filter((root): root is string => Boolean(root))
-    .map((root) => join(root, "Programs", "Nerve"));
+    .map((root) => join(root, "Programs", "Nervi"));
 }
 
 export interface BinaryProbe {

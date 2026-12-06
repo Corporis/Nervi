@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOKS = ROOT / "plugins" / "nerve" / "hooks"
+HOOKS = ROOT / "plugins" / "nervi" / "hooks"
 
 # Official event names. Claude omits WorktreeCreate/WorktreeRemove: a no-op
 # hook fails worktree creation (the contract requires a path on stdout).

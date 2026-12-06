@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Nerve" width="160" />
+  <img src="assets/logo.png" alt="Nervi" width="160" />
 </p>
 
-# Nerve
+# Nervi
 
 **An open nerve for everything your machines run.**
 
@@ -12,21 +12,16 @@ Every agent, build, and long job reports through one open protocol into a single
 - **Open surfaces** — the macOS menu bar, the tmux sidebar, and the VS Code extension are plain clients of the same open stream, so nothing stops you writing another.
 - **Open by proof** — runtime state lives only in memory on loopback, and the MIT-licensed source that proves it is public.
 
-## Documentation (website)
+## Documentation
 
-Product docs are **not** in a `docs/` folder. They live on the site handbook:
+Each part's README is its handbook:
 
-| Topic | Local path |
-|-------|------------|
-| Home hub | http://localhost:3000/ |
-| macOS / tmux / VS Code | …/#macos · …/#tmux · …/#vscode |
-| Docs hub | …/docs |
-
-```bash
-cd index && npm install && npm run dev
-```
-
-Source of truth for handbook copy: [`index/src/docs/content.ts`](./index/src/docs/content.ts).
+| Part | Read |
+|------|------|
+| Hooks for Claude, Codex, Grok | [`plugins/nervi`](./plugins/nervi/README.md) |
+| tmux sidebar | [`surfaces/tmux`](./surfaces/tmux/README.md) |
+| VS Code / Cursor | [`vsc-ext`](./vsc-ext/README.md) |
+| Cordis plugin | [`surfaces/cordis`](./surfaces/cordis/README.md) |
 
 Agent-facing layout: [`CLAUDE.md`](./CLAUDE.md) · [`AGENTS.md`](./AGENTS.md).
 
@@ -34,9 +29,9 @@ Agent-facing layout: [`CLAUDE.md`](./CLAUDE.md) · [`AGENTS.md`](./AGENTS.md).
 
 ```bash
 python3 scripts/check.py                         # every check a commit and CI run on this host
-./scripts/nerve.sh --help                        # dev launcher (explicit flags)
-./scripts/nerve.sh --run                         # build + open Nerve.app (macOS menu bar)
-./scripts/nerve.sh --demo                        # sample jobs (hub must be up)
+./scripts/nervi.sh --help                        # dev launcher (explicit flags)
+./scripts/nervi.sh --run                         # build + open Nervi.app (macOS menu bar)
+./scripts/nervi.sh --demo                        # sample jobs (hub must be up)
 ```
 
 ## Layout
@@ -44,15 +39,15 @@ python3 scripts/check.py                         # every check a commit and CI r
 ```
 CLAUDE.md / AGENTS.md   Agent harness (router)
 .claude/notes/          Passive agent notes
-plugins/nerve/          Marketplace hooks (Claude Node, Codex Python, Grok HTTP)
-crates/                 Rust: nerve-hub (daemon, POST /v1/hook mapper), nerve-surface-core,
-                        nerve-platform, nerve-tmux-surface,
-                        nerve-macos-surface (Nerve.app, the macOS menu-bar app)
-surfaces/tether/        Tether web plugin
+plugins/nervi/          Marketplace hooks (Claude Node, Codex Python, Grok HTTP)
+crates/                 Rust: nervi-hub (daemon, POST /v1/hook mapper), nervi-surface-core,
+                        nervi-platform, nervi-tmux-surface,
+                        nervi-macos-surface (Nervi.app, the macOS menu-bar app),
+                        nervi-awake-helper (closed-lid helper)
+surfaces/cordis/        Cordis web plugin
 surfaces/tmux/          tmux plugin surface (TPM entry)
-testing/tether/         Tether model tests
+testing/                Cordis model tests, plugin hook tests
 vsc-ext/                VS Code / Cursor surface (status bar + Activity Bar)
-index/                  Marketing site + /docs SPA
 fixtures/ · scripts/ · assets/
 ```
 
