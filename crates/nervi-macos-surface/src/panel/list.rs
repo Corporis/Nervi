@@ -267,9 +267,9 @@ pub(super) fn group_row_index(
 
 /// Where the row `id` sits among all items, to scroll it into view.
 pub(super) fn row_index(items: &[PanelItem<'_>], id: &SharedString) -> Option<usize> {
-    job_rows(items)
-        .into_iter()
-        .find_map(|(index, row)| (row == *id).then_some(index))
+    items
+        .iter()
+        .position(|item| matches!(item, PanelItem::Job(job, _) if row_id(job) == *id))
 }
 
 #[derive(Clone, Copy)]

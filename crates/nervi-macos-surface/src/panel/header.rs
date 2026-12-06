@@ -179,11 +179,12 @@ impl Panel {
             .px_3()
             .pb_2()
             .children(GroupMode::ALL.into_iter().map(|mode| {
+                let selected = self.grouping == mode;
                 div()
                     .id(mode.title())
                     .role(Role::RadioButton)
                     .aria_label(mode.title())
-                    .aria_selected(self.grouping == mode)
+                    .aria_selected(selected)
                     .tab_index(0)
                     .cursor_pointer()
                     .px_2()
@@ -191,10 +192,9 @@ impl Panel {
                     .rounded_md()
                     .text_size(px(11.))
                     .child(mode.title())
-                    .hover(move |item| item.bg(theme.hover))
-                    .when(self.grouping == mode, |item| {
-                        item.bg(theme.selected)
-                            .hover(move |item| item.bg(theme.selected))
+                    .when(selected, |item| item.bg(theme.selected))
+                    .when(!selected, |item| {
+                        item.hover(move |item| item.bg(theme.hover))
                     })
                     .focus_visible(move |item| item.bg(theme.focus))
                     .on_click(cx.listener(move |panel, _, _, cx| {

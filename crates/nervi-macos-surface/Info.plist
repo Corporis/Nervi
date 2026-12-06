@@ -18,6 +18,41 @@
     <string>public.app-category.developer-tools</string>
     <key>NSHumanReadableCopyright</key>
     <string>© 2026 Roy Kid. MIT License.</string>
+    <key>CordisCompanionPlugin</key>
+    <string>app.nervi.cordis</string>
+    <key>CordisCompanionExecutable</key>
+    <string>nervi-hub</string>
+    <key>CordisPublicSettingsKey</key>
+    <string>nervi.settings.v5</string>
+    <key>CordisPublicSettingsFields</key>
+    <array>
+        <string>hideWhenIdle</string>
+        <string>animationsEnabled</string>
+        <string>respectSystemReduceMotion</string>
+        <string>ribbonMotionStyle</string>
+        <string>statusColors</string>
+        <string>ribbonLengthScale</string>
+        <string>ribbonThickness</string>
+        <string>ribbonRootsOnly</string>
+        <string>panelGroupMode</string>
+        <string>panelMemberVisibility</string>
+        <string>panelColumns</string>
+        <string>notificationsPaused</string>
+        <string>notificationsPausedUntil</string>
+        <string>notifyRequired</string>
+        <string>notifyUrgent</string>
+        <string>notifyFailure</string>
+        <string>notifyUnresponsive</string>
+        <string>notifyLongSuccess</string>
+        <string>notifyTurnComplete</string>
+        <string>notificationSoundEnabled</string>
+        <string>longTaskSuccessThresholdSeconds</string>
+        <string>mutedProducerIds</string>
+        <string>mutedProjectIds</string>
+        <string>dndEnabled</string>
+        <string>dndStartMinutes</string>
+        <string>dndEndMinutes</string>
+    </array>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

@@ -158,6 +158,15 @@ impl Panel {
     }
 
     pub(crate) fn replace_snapshot(&mut self, snapshot: Arc<JobsSnapshot>, cx: &mut Context<Self>) {
+        let members = cx.global::<Preferences>().panel_member_visibility;
+        let focused_row = |panel: &Self| {
+            panel
+                .focused
+                .as_ref()
+                .and_then(|id| list::row_index(&panel.items(members), id))
+        };
+        let visible_focus = focused_row(self)
+            .filter(|index| (self.scroll.top_item()..=self.scroll.bottom_item()).contains(index));
         if self.snapshot.hub_instance_id != snapshot.hub_instance_id {
             self.expanded = None;
             self.focused = None;
@@ -172,6 +181,12 @@ impl Panel {
         }
         note_seen_jobs(&snapshot, cx);
         self.snapshot = snapshot;
+        if let Some(previous) = visible_focus
+            && let Some(current) = focused_row(self)
+            && current != previous
+        {
+            self.scroll.scroll_to_item(current);
+        }
         self.restart_tick(cx);
         cx.notify();
     }

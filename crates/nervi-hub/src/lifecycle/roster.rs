@@ -141,13 +141,18 @@ impl SurfaceRoster {
             self.changes.raise();
         }
     }
-    pub fn targets(
+    /// None while no notification surface is connected. An empty list means
+    /// the connected surfaces' preferences suppressed this event.
+    pub(crate) fn targets(
         &self,
         job: &serde_json::Value,
         level: u64,
         kind: &str,
-    ) -> Vec<(String, u64, bool)> {
+    ) -> Option<Vec<(String, u64, bool)>> {
         let inner = self.lock();
+        if !inner.clients.values().any(|client| client.capable) {
+            return None;
+        }
         let fallback = ClientPreferences::notifying();
         let mut clients: Vec<_> = inner
             .clients
@@ -234,7 +239,7 @@ impl SurfaceRoster {
         // One delivery per instance: its oldest open connection.
         clients.sort_by_key(|(id, client)| (&client.instance, **id));
         clients.dedup_by(|a, b| a.1.instance == b.1.instance);
-        clients
+        let targets = clients
             .into_iter()
             .map(|(id, c)| {
                 (
@@ -248,7 +253,8 @@ impl SurfaceRoster {
                         && level >= 3,
                 )
             })
-            .collect()
+            .collect();
+        Some(targets)
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {

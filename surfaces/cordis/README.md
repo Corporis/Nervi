@@ -4,8 +4,10 @@ A web plugin with no view of its own: `manifest.json` and a background page
 in `web/` (`background.js`, with the pure logic in `model.js`), installed from
 Cordis's Settings → Extensions, or from a checkout with
 `./scripts/nervi.sh --cordis` (Cordis's own `--install-plugin` /
-`--update-plugin`). Installing or updating allows the hub addresses the
-manifest declares; with Cordis open, Reload the extension so it picks them up.
+`--update-plugin`). Installing or updating grants access to the declared hub
+addresses and the Nervi companion app. With Cordis open, reload the extension
+to pick up the change. Cordis can then start the bundled hub, read the ribbon
+and notification preferences Nervi publishes, and report notification delivery.
 
 Notifications are the system's (Cordis's `host.notify`, shown while Cordis is
 in front as well), never also an in-app notice (`host.notice`). They go out with the
@@ -24,9 +26,11 @@ session.
 Clicking the ribbon opens the job list just above it, as a menu. The page sends
 that list with `panel.set` (`model.panel`), and Cordis draws it with the same
 menu component as its own host picker; the toolbar is the menu's footer, and
-presses come back as `panel` events. Opening a job brings
+presses come back as `panel` events. The footer shows two colored counts,
+running first and needs attention second. Opening a job brings
 its terminal forward and closes the list.
 
-Keep `nervi-hub` running. It is the same loopback hub the macOS app uses.
+The plugin and Nervi.app share one loopback hub. Without the companion app,
+start it with `nervi-hub ensure`.
 
 Model tests: `node --test testing/cordis/model.test.cjs`.

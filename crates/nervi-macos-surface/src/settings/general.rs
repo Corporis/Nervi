@@ -1,12 +1,17 @@
 //! General and Appearance: how the menu-bar ribbon and the panel look and
 //! move.
 
-use gpui::{AnyElement, Context, ElementId, Rgba, Role, SharedString, div, prelude::*, px};
-use nervi_surface_core::{hub::BASE_URL, status::StatusClass};
+use gpui::{AnyElement, Context, ElementId, Role, SharedString, div, prelude::*, px};
+use nervi_surface_core::{
+    hub::BASE_URL,
+    palette::{Rgb, color_of},
+    status::StatusClass,
+};
 use serde_json::{Value, json};
 
 use super::{
     SettingsWindow,
+    color_picker::ColorPicker,
     controls::{Group, Tone, button, detail, dot, line, picker, stepper, toggle, value},
     stored::Stored,
     theme::Theme,
@@ -420,7 +425,11 @@ fn status_colors(
         .into_iter()
         .map(|class| {
             let color = status_color(prefs.status_colors, class, dark);
-            let open = view.color == Some(class);
+            let base = prefs.status_colors.color(class);
+            let open = view
+                .color
+                .as_ref()
+                .is_some_and(|picker| picker.class == class);
             let key = class.label();
             let row = detail(
                 capitalized(class.title()),
@@ -436,14 +445,11 @@ fn status_colors(
             .cursor_pointer()
             .focus_visible(move |style| style.border_color(theme.accent))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.color = if this.color == Some(class) {
-                    None
-                } else {
-                    Some(class)
-                };
+                this.color = None;
+                this.color = Some(ColorPicker::open(class, base, cx));
                 cx.notify();
             }));
-            let swatches = open.then(|| swatch_strip(class, color, &saved, theme, cx));
+            let swatches = open.then(|| swatch_strip(class, base, theme, cx));
             div().child(row).children(swatches).into_any_element()
         })
         .collect();
@@ -479,8 +485,7 @@ fn capitalized(title: &str) -> String {
 /// The colours one status can take, under its row.
 fn swatch_strip(
     class: StatusClass,
-    current: Rgba,
-    saved: &serde_json::Map<String, Value>,
+    current: Rgb,
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
 ) -> AnyElement {
@@ -488,15 +493,23 @@ fn swatch_strip(
     line()
         .pl(px(20.))
         .gap(px(6.))
+        .flex_wrap()
+        .child(button(
+            "default-color",
+            "Default",
+            current != color_of(class),
+            theme,
+            cx,
+            move |this, cx| {
+                this.color = None;
+                SettingsWindow::save_color(class, color_of(class), cx);
+            },
+        ))
         .children(SWATCHES.iter().map(|(hex, name)| {
             let hex = *hex;
-            let chosen = same_color(crate::panel::theme::with_alpha(hex, 1.), current);
-            let mut colors = saved.clone();
-            let channel = |shift: u32| f64::from((hex >> shift) & 0xff) / 255.;
-            colors.insert(
-                key.to_owned(),
-                json!({"r": channel(16), "g": channel(8), "b": channel(0)}),
-            );
+            let [_, r, g, b] = hex.to_be_bytes();
+            let rgb = Rgb::new(r, g, b);
+            let chosen = rgb == current;
             div()
                 .id(ElementId::Name(format!("swatch-{key}-{name}").into()))
                 .role(Role::Button)
@@ -516,38 +529,32 @@ fn swatch_strip(
                 .child(dot(crate::panel::theme::with_alpha(hex, 1.), 16.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.color = None;
-                    SettingsWindow::write(cx, [("statusColors", Value::Object(colors.clone()))]);
+                    SettingsWindow::save_color(class, rgb, cx);
                 }))
         }))
         .into_any_element()
 }
 
-/// Whether two colours are one, to within a step of 8 bits per channel:
-/// a saved colour comes back through floats.
-fn same_color(a: Rgba, b: Rgba) -> bool {
-    let close = |x: f32, y: f32| (x - y).abs() < 0.5 / 255.;
-    close(a.r, b.r) && close(a.g, b.g) && close(a.b, b.b)
+impl SettingsWindow {
+    pub(super) fn save_color(class: StatusClass, color: Rgb, cx: &mut Context<Self>) {
+        let mut colors = Stored::read().object("statusColors");
+        let key = class.label();
+        if color == color_of(class) {
+            colors.remove(key);
+        } else {
+            let unit = |byte: u8| f64::from(byte) / 255.;
+            colors.insert(
+                key.into(),
+                json!({"r": unit(color.r), "g": unit(color.g), "b": unit(color.b)}),
+            );
+        }
+        Self::write(cx, [("statusColors", Value::Object(colors))]);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_saved_colour_marks_its_swatch() {
-        let swatch = crate::panel::theme::with_alpha(0x34c759, 1.);
-        let saved = Rgba {
-            r: 0x34 as f32 / 255. + 1e-4,
-            g: 0xc7 as f32 / 255.,
-            b: 0x59 as f32 / 255.,
-            a: 1.,
-        };
-        assert!(same_color(swatch, saved));
-        assert!(!same_color(
-            swatch,
-            crate::panel::theme::with_alpha(0x34c75a, 1.)
-        ));
-    }
 
     #[test]
     fn a_step_lands_on_the_grid_and_stays_in_range() {

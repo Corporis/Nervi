@@ -414,8 +414,11 @@ import json, sys
 frame = json.load(open(sys.argv[1]))
 assert frame["jobs"], "the local-only frame has no jobs"
 frame["machineId"] = "m-verify-remote"
-for job in frame["jobs"]:
+for index, job in enumerate(frame["jobs"]):
     job["machineId"] = "m-verify-remote"
+    job.setdefault("extensions", {})["terminal"] = {
+        "host": "verify-remote", "terminal": f"/dev/pts/{index}",
+    }
 json.dump(frame, open(sys.argv[2], "w"))
 PY
   curl -sf -X POST "$base/v1/clear" >/dev/null || nervi_fail "POST /v1/clear failed"
@@ -443,19 +446,31 @@ PY
 # Wait (up to 20 s) until the remote's jobs read `connected` (online) or
 # `offline` (kept, labelled Offline), and the machine is in that state.
 nervi_remote_expect() {
-  python3 - "$NERVI_BASE" "$1" <<'PY' || nervi_fail "the remote never became $1"
+  python3 - "$NERVI_BASE" "$1" "$nervi_remote_dir/frame.json" <<'PY' || nervi_fail "the remote never became $1"
 import json, sys, time, urllib.request
-base, want = sys.argv[1], sys.argv[2]
+base, want, snapshot = sys.argv[1:]
+with open(snapshot) as source:
+    frame = json.load(source)
+origin = frame["machineId"]
+# Match every original job, its terminal and its status in all three phases.
+def identity(job):
+    terminal = job["extensions"]["terminal"]
+    return (job["originJobId"], job["display"]["status"], terminal["host"], terminal["terminal"])
+expected = sorted(identity(job) for job in frame["jobs"])
 def get(path):
     return json.load(urllib.request.urlopen(base + path))
 deadline = time.time() + 20
 seen = None
 while time.time() < deadline:
     machine = next((m for m in get("/v1/machines") if m["id"] == "verify-remote"), {})
-    remote = [j for j in get("/v1/jobs") if j.get("machineId") == "m-verify-remote"]
+    remote = [j for j in get("/v1/jobs") if j.get("machineId") == origin]
     online = [j["display"].get("sourceOnline") for j in remote]
     labels = [j["display"].get("statusLabel", "") for j in remote]
-    seen = (machine.get("state"), online, labels)
+    actual = sorted(identity(job) for job in remote)
+    seen = (machine.get("state"), online, labels, actual)
+    if actual != expected or any(job["id"] != f"{origin}/{job['originJobId']}" for job in remote):
+        time.sleep(0.25)
+        continue
     if remote and want == "connected" and machine.get("state") == "connected" and all(online):
         sys.exit(0)
     if remote and want == "offline" and machine.get("state") != "connected" \

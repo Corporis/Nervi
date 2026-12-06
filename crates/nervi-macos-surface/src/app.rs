@@ -1,5 +1,7 @@
 //! The app's composition root: the menu bar item, the hub reader, the panel.
 
+mod instance;
+
 use std::{
     error::Error,
     fmt::Display,
@@ -101,9 +103,21 @@ struct Surface {
 impl gpui::Global for Surface {}
 
 pub(crate) fn run() {
+    let (commands, receiver) = async_channel::unbounded();
+    let settings = std::env::args().skip(1).any(|arg| opens_settings(&arg));
+    let _instance = match instance::claim(commands.clone(), settings) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("Nervi: {error}");
+            std::process::exit(1);
+        }
+    };
     nervi_surface_core::log::init(LOG_COMPONENT, env!("CARGO_CRATE_NAME"));
     log_panics();
-    let (commands, receiver) = async_channel::unbounded();
+    if settings {
+        let _ = commands.try_send(TrayCommand::Settings);
+    }
     let application = gpui_platform::application().with_assets(PanelIcons);
     application.on_reopen(show_panel);
     let links = commands.clone();
@@ -219,7 +233,10 @@ fn follow_tray(cx: &mut App, receiver: async_channel::Receiver<TrayCommand>) {
             cx.update(|cx| match command {
                 TrayCommand::Toggle(rect) => toggle_panel(cx, rect),
                 TrayCommand::Shortcut => shortcut_pressed(cx),
-                TrayCommand::Show => show_panel(cx),
+                TrayCommand::Show => {
+                    cx.activate(true);
+                    show_panel(cx);
+                }
                 TrayCommand::Settings => show_settings(cx),
                 TrayCommand::About => {
                     crate::settings::show_section(cx, crate::settings::Section::About);

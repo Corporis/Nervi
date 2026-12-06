@@ -160,6 +160,17 @@ test('notification preferences preserve OS eligibility and pass DND and mute set
   assert.equal(model.notificationPreferences(settings, false, 60).enabled, false);
   assert.equal(model.notificationPreferences({...settings, notificationsPaused: true}, true, 60).enabled, false);
 });
+test('a timed pause survives a reload and expires at the same instant as on macOS', async () => {
+  const storage = notificationStorage();
+  const memory = model.notificationMemory(storage);
+  memory.settings({ notificationsPausedUntil: 1000 }, true);
+  await settled();
+  const restored = model.notificationMemory(storage);
+  await restored.load();
+  const raw = restored.settings({}, false);
+  assert.equal(model.notificationPreferences(raw, true, 0, 999).enabled, false);
+  assert.equal(model.notificationPreferences(raw, true, 0, 1000).enabled, true);
+});
 test('a restarted page without a settings snapshot keeps the remembered notification preferences', async () => {
   const storage = notificationStorage();
   const first = model.notificationMemory(storage);
@@ -371,8 +382,12 @@ const withinCordisLimits = panel => {
 test('the list has the counts and controls, then each section and its jobs in hub order', () => {
   const { panel, presses } = model.panel(listState());
   withinCordisLimits(panel);
-  assert.deepEqual(kinds(panel.toolbar), ['dot', 'text', 'spacer', 'button', 'button', 'button', 'button']);
-  assert.equal(panel.toolbar[1].text, '2 running · 1 need you');
+  assert.deepEqual(kinds(panel.toolbar), ['dot', 'text', 'dot', 'text', 'spacer', 'button', 'button', 'button', 'button']);
+  assert.deepEqual(panel.toolbar.slice(0, 4).map(item => item.color ?? item.text), [
+    model.colors[model.order.indexOf('running')], '2', model.colors[model.order.indexOf('attention')], '1',
+  ]);
+  const idle = model.panel(listState({ summary: { counts: {} } })).panel.toolbar;
+  assert.deepEqual(idle.filter(item => item.type === 'text').map(item => item.text), ['0', '0']);
   assert.deepEqual(panel.toolbar.filter(item => item.type === 'button').map(item => item.id), ['group', 'refresh', 'clear', 'settings']);
   const headers = panel.rows.filter(row => row[0].type === 'header').map(row => row[0].text);
   assert.deepEqual(headers, ['Needs you', 'Active']);

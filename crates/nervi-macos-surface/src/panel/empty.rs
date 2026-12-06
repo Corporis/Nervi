@@ -278,19 +278,19 @@ impl Panel {
             .flex()
             .gap_1()
             .children(Agent::ALL.into_iter().map(|agent| {
+                let selected = self.setup.agent == agent;
                 div()
                     .id(agent.title())
                     .role(Role::RadioButton)
-                    .aria_selected(self.setup.agent == agent)
+                    .aria_selected(selected)
                     .tab_index(0)
                     .px_2()
                     .py_1()
                     .rounded_md()
                     .cursor_pointer()
-                    .hover(move |item| item.bg(theme.hover))
-                    .when(self.setup.agent == agent, |item| {
-                        item.bg(theme.selected)
-                            .hover(move |item| item.bg(theme.selected))
+                    .when(selected, |item| item.bg(theme.selected))
+                    .when(!selected, |item| {
+                        item.hover(move |item| item.bg(theme.hover))
                     })
                     .focus_visible(move |item| item.bg(theme.focus))
                     .child(agent.title())

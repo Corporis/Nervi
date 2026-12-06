@@ -80,15 +80,13 @@ impl Notifications {
                     next.insert(key, rank);
                     continue;
                 }
-                let targets = roster.targets(job, rank, kind);
-                if targets.is_empty() {
-                    // Nobody could show it. Keep the old rank so the next frame
-                    // still sees a rise once a surface is eligible.
+                let Some(targets) = roster.targets(job, rank, kind) else {
+                    // A first executor can still deliver a pending ask.
                     if let Some(old) = self.previous.get(&key) {
-                        next.insert(key.clone(), *old);
+                        next.insert(key, *old);
                     }
                     continue;
-                }
+                };
                 self.fired.insert(fired, now);
                 next.insert(key, rank);
                 for (target, connection, sound) in targets {

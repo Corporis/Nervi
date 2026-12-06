@@ -5,6 +5,7 @@
 //! The sidebar is System Settings': a tinted material, and a coloured badge
 //! per section. The detail is one centred column of grouped cards.
 
+mod color_picker;
 mod controls;
 mod general;
 mod hosts;
@@ -26,7 +27,6 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img,
     point, prelude::*, px, size,
 };
-use nervi_surface_core::status::StatusClass;
 use objc2_app_kit::NSWorkspace;
 use serde_json::Value;
 
@@ -115,7 +115,7 @@ pub(crate) struct SettingsWindow {
     /// When a click outside last closed a menu, and which.
     menu_closed: Option<(&'static str, Instant)>,
     /// The status whose colours are showing.
-    color: Option<StatusClass>,
+    color: Option<color_picker::ColorPicker>,
     machines: Option<Result<Vec<Machine>, String>>,
     discovering: bool,
     /// Machines whose switch was flipped and whose request has not come back.
@@ -272,8 +272,9 @@ impl SettingsWindow {
     /// hub's notification preferences, and this window.
     fn write(cx: &mut Context<Self>, fields: impl IntoIterator<Item = (&'static str, Value)>) {
         settings_blob::merge(fields);
-        crate::app::settings_changed(cx);
-        cx.notify();
+        // Reload also updates this window. Run it after the control or native
+        // picker callback releases the Settings entity.
+        App::defer(cx, crate::app::settings_changed);
     }
 
     fn choose(&mut self, section: Section, cx: &mut Context<Self>) {

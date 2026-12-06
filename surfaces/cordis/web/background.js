@@ -95,9 +95,13 @@
     if (place.target) payload.target = place.target;
     if (place.directory) payload.directory = place.directory;
     if (place.url) payload.url = place.url;
-    if (!payload.target && !payload.directory && !payload.url) return;
+    if (!payload.target && !payload.directory && !payload.url) {
+      say('No location available for this job');
+      return;
+    }
     const { focused } = await bridge.call('host.focus', payload);
-    if (focused !== 'none') await bridge.call('host.dismissPanel', {});
+    if (focused === 'none') say('Could not locate this job');
+    else await bridge.call('host.dismissPanel', {});
   }
   function regroup(mode) {
     groupMode = mode;
@@ -139,8 +143,8 @@
     const job = current.find(item => item.id === jobId);
     if (job) {
       expanded.add(job.display.role === 'member' && job.display.groupId ? job.display.groupId : job.id);
-      openJob(job).catch(() => {});
-    }
+      openJob(job).catch(() => say('Could not open this job'));
+    } else say('This job is no longer in the list');
     report();
   }
 

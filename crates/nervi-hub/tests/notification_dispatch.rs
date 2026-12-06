@@ -114,6 +114,21 @@ fn all_delivers_to_distinct_enabled_instances_and_terminal_success_is_hub_filter
 }
 
 #[test]
+fn resuming_notifications_does_not_deliver_an_ask_suppressed_while_connected() {
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    roster.configure_client("cordis".into(), preferences(false));
+    let stream = roster.subscribe_client("cordis", "cordis", true);
+    let mut policy = Notifications::default();
+    assert!(policy.evaluate(&ask("suggested"), &roster).is_empty());
+
+    drop(stream);
+    roster.configure_client("cordis".into(), preferences(true));
+    let _stream = roster.subscribe_client("cordis", "cordis", true);
+    assert!(policy.evaluate(&ask("suggested"), &roster).is_empty());
+    assert_eq!(policy.evaluate(&ask("required"), &roster).len(), 1);
+}
+
+#[test]
 fn undelivered_ask_is_retried_when_a_client_becomes_eligible() {
     let roster = SurfaceRoster::new(ChangeSignal::new());
     let mut policy = Notifications::default();

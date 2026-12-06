@@ -12,6 +12,10 @@ Every agent, build, and long job reports through one open protocol into a single
 - **Open surfaces** — the macOS menu bar, the tmux sidebar, and the VS Code extension are plain clients of the same open stream, so nothing stops you writing another.
 - **Open by proof** — runtime state lives only in memory on loopback, and the MIT-licensed source that proves it is public.
 
+On macOS, opening Nervi again shows the existing menu-bar panel. Opening `nervi://settings` brings up Settings in the same instance.
+
+Open **Settings → Appearance → Status Colors** and click a status to open the system color picker. Choose a custom color or one of the preset swatches. **Default** restores that status, and **Restore Defaults** restores the whole palette.
+
 ## Documentation
 
 Each part's README is its handbook:

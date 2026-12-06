@@ -39,13 +39,14 @@
       columns: columns.length ? columns : ['name', 'summary', 'updated'],
       members: ['never', 'attention', 'all'].includes(raw.panelMemberVisibility) ? raw.panelMemberVisibility : 'attention' };
   }
-  function notificationPreferences(raw = {}, authorized, utcOffsetMinutes) {
+  function notificationPreferences(raw = {}, authorized, utcOffsetMinutes, now = Date.now() / 1000) {
     const flags = {
       ask: raw.notifyRequired !== false, urgent: raw.notifyUrgent !== false,
       failure: raw.notifyFailure !== false, unresponsive: raw.notifyUnresponsive !== false,
       longSuccess: raw.notifyLongSuccess !== false, turnComplete: raw.notifyTurnComplete !== false,
     };
-    return { ...flags, enabled: authorized && raw.notificationsPaused !== true && Object.values(flags).some(Boolean),
+    const paused = raw.notificationsPaused === true || raw.notificationsPausedUntil > now;
+    return { ...flags, enabled: authorized && !paused && Object.values(flags).some(Boolean),
       sound: raw.notificationSoundEnabled !== false, longSuccessSeconds: raw.longTaskSuccessThresholdSeconds ?? 300,
       dndEnabled: raw.dndEnabled === true, dndStart: raw.dndStartMinutes ?? 1320, dndEnd: raw.dndEndMinutes ?? 480,
       utcOffsetMinutes, mutedProducers: raw.mutedProducerIds ?? [], mutedProjects: raw.mutedProjectIds ?? [] };
@@ -272,7 +273,8 @@
   const isMinute = value => Number.isInteger(value) && value >= 0 && value < 1440;
   const isNames = value => Array.isArray(value) && value.every(name => typeof name === 'string');
   const notificationFields = {
-    notificationsPaused: isFlag, notificationSoundEnabled: isFlag,
+    notificationsPaused: isFlag, notificationsPausedUntil: Number.isSafeInteger,
+    notificationSoundEnabled: isFlag,
     notifyRequired: isFlag, notifyUrgent: isFlag, notifyFailure: isFlag,
     notifyUnresponsive: isFlag, notifyLongSuccess: isFlag, notifyTurnComplete: isFlag,
     longTaskSuccessThresholdSeconds: value => Number.isFinite(value) && value >= 0,
@@ -392,13 +394,20 @@
     };
     const live = state.phase === 'live';
     const { running, attention } = tallies(state.summary);
-    const phaseColor = { live: 'success', connecting: 'waiting', offline: 'problem', invalid: 'problem' }[state.phase] || 'attention';
+    const phaseColor = { connecting: 'waiting', offline: 'problem', invalid: 'problem' }[state.phase] || 'attention';
     const groupTitle = groupModes.find(mode => mode.id === state.group)?.title || 'Priority';
     const nextTitle = groupModes.find(mode => mode.id === nextGroup(state.group)).title;
+    const counts = live ? [
+      { type: 'dot', color: color('running'), help: 'Running' },
+      { type: 'text', text: String(running), help: `${running} running` },
+      { type: 'dot', color: color('attention'), help: 'Needs you' },
+      { type: 'text', text: String(attention), help: `${attention} need attention` },
+    ] : [
+      { type: 'dot', color: color(phaseColor), help: plain(state.phaseLabel) },
+      { type: 'text', text: plain(state.phaseLabel), style: 'subtle' },
+    ];
     const toolbar = [
-      { type: 'dot', color: color(live ? 'running' : phaseColor), help: plain(state.phaseLabel) },
-      { type: 'text', text: live ? `${running} running` + (attention ? ` · ${attention} need you` : '') : plain(state.phaseLabel),
-        style: live ? 'body' : 'subtle' },
+      ...counts,
       ...(state.problem ? [{ type: 'symbol', name: 'exclamationmark.triangle', tone: 'warning', help: plain(state.problem) }] : []),
       { type: 'spacer' },
       { type: 'button', id: 'group', symbol: 'line.3.horizontal.decrease', help: `Grouped by ${groupTitle} · group by ${nextTitle}` },
