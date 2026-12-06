@@ -4,7 +4,7 @@ Agent entry for Codex / Grok / other harnesses. Same contract as [`CLAUDE.md`](.
 
 ## Repo map
 
-- **macOS app:** `crates/nerve-macos-surface/` → `Nerve.app` (Rust + GPUI; display surface)
+- **macOS app:** `crates/nerve-macos-surface/` → `Nerve.app` (Rust + GPUI, the only UI framework; display surface) + `crates/nerve-awake-helper/` (root helper for a closed lid)
 - **Surfaces:** `surfaces/tether/`, `surfaces/tmux/` — named for their host app
 - **Tether tests:** `testing/tether/` — model tests
 - **Plugin tests:** `testing/plugin/`

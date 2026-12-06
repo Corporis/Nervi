@@ -1,6 +1,6 @@
 # Goal: 先把 macOS 版打磨成熟
 
-> 基线：分支 `gpui-only`（2026-12-05）。`cargo test --workspace` 全绿（316 个测试，0 失败）。
+> 基线：分支 `dev`（2026-12-05）。`cargo test --workspace` 全绿（316 个测试，0 失败）。
 > 路径默认相对于 `crates/nerve-macos-surface/src/`。
 
 ## 约束

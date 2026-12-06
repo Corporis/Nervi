@@ -21,6 +21,13 @@ Nerve's release number is the Cargo workspace's `version`; see
 - Settings → About shows the hub, opens the logs folder and copies
   diagnostics. Logs are kept for 14 days.
 - A release `Nerve.app` uses the hub it ships with.
+- Nerve keeps the Mac awake while this machine's agents work, and for a few
+  minutes after one asks you something; it sleeps as usual at 20% battery or
+  less, when the Mac runs hot, or while paused (Settings → General → Sleep, or
+  the menu's Keep Awake).
+- With the bundled helper allowed once in Login Items, a closed lid stays
+  awake too, on battery as well, with a sound when it closes. First run asks.
+- The demo build job is `cargo build Nerve`.
 
 ### Hub
 
@@ -29,6 +36,7 @@ Nerve's release number is the Cargo workspace's `version`; see
 - `/v1/health` reports `release`; `nerve-hub ensure` asks an older running hub
   to stop (`POST /v1/shutdown`) and starts its own.
 - SIGTERM stops the hub cleanly and closes every SSH tunnel.
+- Frames carry `awake`: this machine's working count and its latest Ask.
 - At most 500 open jobs from this machine; past that, the least recently
   updated one ends.
 

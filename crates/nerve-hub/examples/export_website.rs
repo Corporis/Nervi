@@ -5,7 +5,7 @@ fn main() {
     let inputs = json!([
     {"id":"deploy","name":"deploy edge","alias":"edge","outcome":"failure"},
     {"id":"codex","name":"Codex · refactor","alias":"gpu-box","attention":{"level":"required","reason":"approval"}},
-    {"id":"build","name":"xcodebuild Nerve","alias":"studio","current":{"type":"completed"}},
+    {"id":"build","name":"cargo build Nerve","alias":"studio","current":{"type":"completed"}},
     {"id":"claude","name":"Claude Code","alias":"studio","current":{"type":"thinking"}},
     {"id":"stream","name":"build log","alias":"ci","current":{"type":"monitor"}},
     {"id":"watch","name":"Local watcher","alias":"ci","current":{"type":"idle"}}

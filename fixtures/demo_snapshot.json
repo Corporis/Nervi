@@ -60,7 +60,7 @@
     {
       "id": "demo-build-1",
       "kind": "build",
-      "name": "xcodebuild Nerve",
+      "name": "cargo build Nerve",
       "alias": "local",
       "lifecycle": "active",
       "current": {

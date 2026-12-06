@@ -87,8 +87,8 @@ fn test_the_demo_fixture_renders_the_golden_popup() {
 
     assert_eq!(
         rendered,
-        "● nerve             Writing continuous ribbon view 5m\n\
-         ● xcodebuild Nerve  Compiling 42 files             5m\n"
+        "● nerve              Writing continuous ribbon view 5m\n\
+         ● cargo build Nerve  Compiling 42 files             5m\n"
     );
 }
 

@@ -642,7 +642,7 @@ nerve_verify_tmux() {
   local jobs
   jobs="$(curl -sf "$base/v1/jobs")" || nerve_fail "GET /v1/jobs failed after inject"
   grep -qF 'demo-agent-1' <<<"$jobs" || nerve_fail "injected jobs missing demo-agent-1"
-  grep -qF 'xcodebuild Nerve' <<<"$jobs" || nerve_fail "injected jobs missing xcodebuild Nerve"
+  grep -qF 'cargo build Nerve' <<<"$jobs" || nerve_fail "injected jobs missing cargo build Nerve"
   echo "ok: hub has demo jobs"
 
   echo "== the hub outlives its surfaces: sidebar leaves, hub keeps serving =="

@@ -64,7 +64,7 @@
     {
       "id": "surface-demo-build",
       "kind": "build",
-      "name": "xcodebuild Nerve",
+      "name": "cargo build Nerve",
       "alias": "demo-machine",
       "lifecycle": "active",
       "current": {

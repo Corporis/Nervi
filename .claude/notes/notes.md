@@ -33,8 +33,7 @@ surface performs it.
 <!-- mol:note:topic:no-legacy -->
 ## 2026-11-16 — No legacy code paths
 
-The `gpui-only` branch removed every compatibility layer along with the old
-apps: the hub serves only protocol v2 routes (`/v1/health`, `/v1/stream`,
+Nerve has no compatibility layer and no other app: the hub serves only protocol v2 routes (`/v1/health`, `/v1/stream`,
 `/v1/frame`, `/v1/jobs`, `/v1/hook`, …) and reads only current wire names;
 machine state lives in `~/.nerve` with no migration from elsewhere; jobs are one
 per conversation with no child-row filter; the settings blob is
@@ -59,8 +58,12 @@ upgrades. Notes and comments describe the code as it is, not what it replaced.
 `CFBundleIdentifier` `app.nerve.Nerve`, executable `Contents/MacOS/Nerve`,
 panel title "Nerve", log `nerve-macos.log`, `CFBundleShortVersionString` from
 the crate version. Build and open with `scripts/nerve.sh --run`; bundle only
-with `--build-app`. GPUI appears only as the UI library's name in code. Branch
-`gpui-only` is the main development branch.
+with `--build-app`. GPUI is the only UI framework: there is no Swift/AppKit
+app, no preview bundle and no build switch between UIs; GPUI appears only as
+the UI library's name in code. AppKit is called only for what GPUI has no API
+for — the menu bar item and its menu (`tray-icon`), modal alerts with no
+window to host them, keeping the panel's top edge pinned while it resizes,
+notifications, login items and power. `dev` is the development branch.
 
 Settings (`src/settings/`) is a GPUI window with five pages. The app owns
 `nerve.settings.v5`: every write goes through `settings_blob::merge`, a

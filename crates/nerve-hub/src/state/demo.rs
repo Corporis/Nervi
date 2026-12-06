@@ -53,7 +53,7 @@ impl DemoRows {
 
     /// A build with progress it cannot quantify.
     fn running_build(&self) -> Job {
-        let mut job = self.row("demo-2", "build", "xcodebuild Nerve", -600);
+        let mut job = self.row("demo-2", "build", "cargo build Nerve", -600);
         job.current = Some(Current {
             kind: "building".to_string(),
             name: None,
