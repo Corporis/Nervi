@@ -1,7 +1,9 @@
 //! The SSH hosts the hub connects to (CLAUDE.md invariant 5): Settings
 //! only shows them and asks the hub to change them.
 
-use std::{process::Command, sync::OnceLock};
+#[cfg(target_os = "macos")]
+use std::process::Command;
+use std::sync::OnceLock;
 
 use nervi_surface_core::hub::{HttpMethod, Hub};
 use serde::Deserialize;
@@ -144,6 +146,9 @@ pub(super) fn local_name() -> &'static str {
         return crate::snapshot::THIS_MAC;
     }
     static NAME: OnceLock<String> = OnceLock::new();
+    #[cfg(windows)]
+    return NAME.get_or_init(|| std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into()));
+    #[cfg(target_os = "macos")]
     NAME.get_or_init(|| {
         let bonjour = Command::new("/usr/sbin/scutil")
             .args(["--get", "LocalHostName"])

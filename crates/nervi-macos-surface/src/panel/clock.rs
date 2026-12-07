@@ -4,6 +4,7 @@
 //! (`nervi_surface_core::display::elapsed_label`).
 
 use nervi_surface_core::frame::{TimelineEntry, WireTime};
+#[cfg(target_os = "macos")]
 use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSTimeZone};
 use time::{Date, OffsetDateTime, UtcOffset};
 
@@ -15,6 +16,7 @@ pub(super) struct Today {
 }
 
 impl Today {
+    #[cfg(target_os = "macos")]
     pub(super) fn now() -> Self {
         let seconds = NSTimeZone::localTimeZone().secondsFromGMT();
         let offset = i32::try_from(seconds)
@@ -46,6 +48,7 @@ impl Today {
 }
 
 /// "Nov 11, 2026 at 3:04 PM", in the user's locale and time zone.
+#[cfg(target_os = "macos")]
 pub(super) fn date_time(at: WireTime) -> String {
     localized(
         at,
@@ -55,6 +58,7 @@ pub(super) fn date_time(at: WireTime) -> String {
 }
 
 /// "3:04 PM", in the user's locale and time zone.
+#[cfg(target_os = "macos")]
 pub(super) fn time_of_day(at: WireTime) -> String {
     localized(
         at,
@@ -64,6 +68,7 @@ pub(super) fn time_of_day(at: WireTime) -> String {
 }
 
 /// "11/10/26", in the user's locale and time zone.
+#[cfg(target_os = "macos")]
 fn short_date(at: WireTime) -> String {
     localized(
         at,
@@ -72,11 +77,38 @@ fn short_date(at: WireTime) -> String {
     )
 }
 
+#[cfg(target_os = "macos")]
 fn localized(at: WireTime, date: NSDateFormatterStyle, time: NSDateFormatterStyle) -> String {
     let seconds = at.instant().unix_timestamp() as f64;
     let date_value = NSDate::dateWithTimeIntervalSince1970(seconds);
     NSDateFormatter::localizedStringFromDate_dateStyle_timeStyle(&date_value, date, time)
         .to_string()
+}
+
+#[cfg(windows)]
+impl Today {
+    pub(super) fn now() -> Self {
+        let now = OffsetDateTime::now_utc();
+        Self::at(
+            now,
+            UtcOffset::local_offset_at(now).unwrap_or(UtcOffset::UTC),
+        )
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn date_time(at: WireTime) -> String {
+    crate::clock::localized(at.instant(), crate::clock::Format::DateTime)
+}
+
+#[cfg(windows)]
+pub(super) fn time_of_day(at: WireTime) -> String {
+    crate::clock::localized(at.instant(), crate::clock::Format::Time)
+}
+
+#[cfg(windows)]
+fn short_date(at: WireTime) -> String {
+    crate::clock::localized(at.instant(), crate::clock::Format::Date)
 }
 
 /// The newest `count` timeline entries, newest first.

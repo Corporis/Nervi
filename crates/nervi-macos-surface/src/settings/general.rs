@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 use super::{
     SettingsWindow,
-    color_picker::ColorPicker,
     controls::{Group, Tone, button, detail, dot, line, picker, stepper, toggle, value},
     stored::Stored,
     theme::Theme,
@@ -59,7 +58,7 @@ pub(super) fn general(
         columns(prefs, theme, cx),
         Group::new("Local Endpoint")
             .row(value("Address", BASE_URL.trim_start_matches("http://").to_owned(), theme))
-            .note("Fixed, and reachable only from this Mac. Remote machines reach it through their tunnels."),
+            .note("Fixed, and reachable only from this machine. Remote machines reach it through their tunnels."),
     ]
 }
 
@@ -160,12 +159,20 @@ fn menu_bar(
     group = match login {
         LoginItem::NeedsApproval => group
             .tone_note(
-                "Allow Nervi in System Settings → General → Login Items to open it at login.",
+                if cfg!(windows) {
+                    "Enable Nervi in Windows Settings → Apps → Startup."
+                } else {
+                    "Allow Nervi in System Settings → General → Login Items to open it at login."
+                },
                 Tone::Danger,
             )
             .button(button(
                 "login-items",
-                "Open Login Items",
+                if cfg!(windows) {
+                    "Open Startup Apps"
+                } else {
+                    "Open Login Items"
+                },
                 true,
                 theme,
                 cx,
@@ -426,10 +433,7 @@ fn status_colors(
         .map(|class| {
             let color = status_color(prefs.status_colors, class, dark);
             let base = prefs.status_colors.color(class);
-            let open = view
-                .color
-                .as_ref()
-                .is_some_and(|picker| picker.class == class);
+            let open = view.color == Some(class);
             let key = class.label();
             let row = detail(
                 capitalized(class.title()),
@@ -445,8 +449,7 @@ fn status_colors(
             .cursor_pointer()
             .focus_visible(move |style| style.border_color(theme.accent))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.color = None;
-                this.color = Some(ColorPicker::open(class, base, cx));
+                this.color = (!open).then_some(class);
                 cx.notify();
             }));
             let swatches = open.then(|| swatch_strip(class, base, theme, cx));
@@ -466,7 +469,7 @@ fn status_colors(
                 SettingsWindow::write(cx, [("statusColors", Value::Null)]);
             },
         ))
-        .note("The ribbon and the panel share these. Light and dark follow macOS.")
+        .note("The ribbon and the panel share these. Light and dark follow the system appearance.")
 }
 
 fn capitalized(title: &str) -> String {
@@ -490,7 +493,7 @@ fn swatch_strip(
     cx: &mut Context<SettingsWindow>,
 ) -> AnyElement {
     let key = class.label();
-    line()
+    let swatches = line()
         .pl(px(20.))
         .gap(px(6.))
         .flex_wrap()
@@ -531,6 +534,39 @@ fn swatch_strip(
                     this.color = None;
                     SettingsWindow::save_color(class, rgb, cx);
                 }))
+        }));
+    let channels = [
+        ("red", "Red", current.r),
+        ("green", "Green", current.g),
+        ("blue", "Blue", current.b),
+    ];
+    div()
+        .flex()
+        .flex_col()
+        .child(swatches)
+        .children(channels.into_iter().map(|(id, name, byte)| {
+            stepper(
+                id,
+                name,
+                byte.to_string(),
+                (byte > 0, byte < 255),
+                theme,
+                cx,
+                move |_, up, cx| {
+                    let value = if up {
+                        byte.saturating_add(1)
+                    } else {
+                        byte.saturating_sub(1)
+                    };
+                    let mut color = current;
+                    match id {
+                        "red" => color.r = value,
+                        "green" => color.g = value,
+                        _ => color.b = value,
+                    }
+                    SettingsWindow::save_color(class, color, cx);
+                },
+            )
         }))
         .into_any_element()
 }

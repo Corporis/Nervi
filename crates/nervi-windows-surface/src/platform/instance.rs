@@ -41,11 +41,61 @@ pub fn claim(port: u16) -> io::Result<Claim> {
     }
 }
 
-/// No payload, commands, or state: connecting only asks the owner to show itself.
+/// A second launch can reveal the panel or follow the companion Settings link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activation {
+    Panel,
+    Settings,
+}
+impl Activation {
+    pub fn from_argument(value: &str) -> Option<Self> {
+        value
+            .trim_end_matches('/')
+            .eq_ignore_ascii_case("nervi://settings")
+            .then_some(Self::Settings)
+    }
+    pub fn read(mut socket: TcpStream) -> Self {
+        use std::io::Read;
+        let mut byte = [0];
+        let _ = socket.set_read_timeout(Some(std::time::Duration::from_millis(300)));
+        if socket.read(&mut byte).ok() == Some(1) && byte[0] == b'S' {
+            Self::Settings
+        } else {
+            Self::Panel
+        }
+    }
+    pub fn send(self, port: u16) -> io::Result<()> {
+        use std::io::Write;
+        let mut socket = TcpStream::connect_timeout(
+            &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            std::time::Duration::from_millis(500),
+        )?;
+        if self == Self::Settings {
+            socket.write_all(b"S")?;
+        }
+        Ok(())
+    }
+}
 pub fn activate(port: u16) -> io::Result<()> {
-    TcpStream::connect_timeout(
-        &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
-        std::time::Duration::from_millis(500),
-    )
-    .map(|_| ())
+    Activation::Panel.send(port)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn settings_link_reaches_the_owner_and_ordinary_launch_still_opens_the_panel() {
+        assert_eq!(
+            Activation::from_argument("NERVI://Settings/"),
+            Some(Activation::Settings)
+        );
+        assert_eq!(Activation::from_argument("nervi://settings/other"), None);
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        for activation in [Activation::Panel, Activation::Settings] {
+            activation
+                .send(listener.local_addr().unwrap().port())
+                .unwrap();
+            assert_eq!(Activation::read(listener.accept().unwrap().0), activation);
+        }
+    }
 }

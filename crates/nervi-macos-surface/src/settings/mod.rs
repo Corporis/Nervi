@@ -5,7 +5,6 @@
 //! The sidebar is System Settings': a tinted material, and a coloured badge
 //! per section. The detail is one centred column of grouped cards.
 
-mod color_picker;
 mod controls;
 mod general;
 mod hosts;
@@ -27,6 +26,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img,
     point, prelude::*, px, size,
 };
+#[cfg(target_os = "macos")]
 use objc2_app_kit::NSWorkspace;
 use serde_json::Value;
 
@@ -115,7 +115,7 @@ pub(crate) struct SettingsWindow {
     /// When a click outside last closed a menu, and which.
     menu_closed: Option<(&'static str, Instant)>,
     /// The status whose colours are showing.
-    color: Option<color_picker::ColorPicker>,
+    color: Option<nervi_surface_core::status::StatusClass>,
     machines: Option<Result<Vec<Machine>, String>>,
     discovering: bool,
     /// Machines whose switch was flipped and whose request has not come back.
@@ -125,6 +125,7 @@ pub(crate) struct SettingsWindow {
     /// Why macOS refused the last Open at Login change.
     login_error: Option<String>,
     /// Why the closed-lid helper could not be registered, if it could not.
+    #[cfg(target_os = "macos")]
     helper_error: Option<String>,
     /// The hub's health, read when About opens.
     health: Option<Result<Health, String>>,
@@ -242,6 +243,7 @@ impl SettingsWindow {
             switching: BTreeSet::new(),
             hub_error: None,
             login_error: None,
+            #[cfg(target_os = "macos")]
             helper_error: None,
             health: None,
             diagnostics_copied: false,
@@ -540,6 +542,9 @@ impl SettingsWindow {
         let stored = stored(cx);
         let groups = match self.section {
             Section::General => {
+                #[cfg(windows)]
+                let reduce_motion = crate::surface::reduced_motion();
+                #[cfg(target_os = "macos")]
                 let reduce_motion =
                     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
                 // A snapshot run draws on the defaults, whatever this Mac uses.

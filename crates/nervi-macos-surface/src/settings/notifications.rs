@@ -80,6 +80,7 @@ fn permission_words(authorization: Option<Authorization>) -> (&'static str, bool
     match authorization {
         Some(Authorization::Allowed) => ("Allowed", false),
         Some(Authorization::Denied) => ("Off in System Settings", true),
+        #[cfg(target_os = "macos")]
         Some(Authorization::NotDetermined) => ("Not Asked Yet", false),
         None => ("Unavailable Outside Nervi.app", false),
     }
@@ -87,11 +88,11 @@ fn permission_words(authorization: Option<Authorization>) -> (&'static str, bool
 
 fn delivery(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Group {
     let (permission, denied) = permission_words(authorization(cx));
-    let mut group = Group::new("Delivery").row(value("macOS Permission", permission, theme));
+    let mut group = Group::new("Delivery").row(value("System Permission", permission, theme));
     if denied {
         group = group
             .tone_note(
-                "macOS is not showing Nervi's banners. Turn on notifications for Nervi in System Settings.",
+                "The system is not showing Nervi's banners. Turn on notifications for Nervi in System Settings.",
                 Tone::Danger,
             )
             .button(button(
@@ -181,6 +182,15 @@ fn events(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Gr
 }
 
 /// A Unix time as the user's clock shows it, e.g. "3:04 PM".
+#[cfg(windows)]
+pub(super) fn local_time(unix: i64) -> String {
+    let Ok(at) = time::OffsetDateTime::from_unix_timestamp(unix) else {
+        return "—".into();
+    };
+    crate::clock::localized(at, crate::clock::Format::Time)
+}
+
+#[cfg(target_os = "macos")]
 pub(super) fn local_time(unix: i64) -> String {
     use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle};
     let date = NSDate::dateWithTimeIntervalSince1970(unix as f64);

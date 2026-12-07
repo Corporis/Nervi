@@ -182,8 +182,16 @@ impl Panel {
     ) -> Stateful<Div> {
         let (icon, help, key): (&'static str, SharedString, &str) = match kind {
             RowAction::Open => ("open.svg", hook::open_title(job, cx), "⏎"),
-            RowAction::Copy => ("copy.svg", action.title.clone().into(), "⌘C"),
-            RowAction::Log => ("log.svg", action.title.clone().into(), "⌘L"),
+            RowAction::Copy => (
+                "copy.svg",
+                action.title.clone().into(),
+                if cfg!(windows) { "Ctrl+C" } else { "⌘C" },
+            ),
+            RowAction::Log => (
+                "log.svg",
+                action.title.clone().into(),
+                if cfg!(windows) { "Ctrl+L" } else { "⌘L" },
+            ),
         };
         let id = format!("{}#action-{}", row_id(job), action.id);
         icon_button(id, icon, help.clone(), theme)

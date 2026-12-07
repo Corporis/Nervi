@@ -19,7 +19,8 @@ pub(crate) mod theme;
 mod tooltip;
 
 pub(crate) use empty::SETUP_GUIDE_URL;
-pub(crate) use hook::{RowActions, install_row_actions, perform as perform_row_action};
+pub(crate) use hook::perform as perform_row_action;
+pub(crate) use hook::{RowActions, install_row_actions};
 pub(crate) use sizing::last_fit;
 
 use std::{
@@ -52,6 +53,7 @@ use crate::{
     preferences::{GroupMode, MemberVisibility, Palette, Preferences},
 };
 
+const MONOSPACE: &str = if cfg!(windows) { "Consolas" } else { "Menlo" };
 pub(crate) const PANEL_TITLE: &str = "Nervi";
 pub(crate) const COMPACT_START_HEIGHT: f32 = 92.;
 const RESIZE_FOOTER_HEIGHT: f32 = 13.;
@@ -68,7 +70,7 @@ const COPIED_TTL: Duration = Duration::from_millis(1500);
 /// What the first press of Clear says; a second press within
 /// [`MESSAGE_TTL`] clears.
 const CLEAR_CONFIRM: &str =
-    "Press Clear again to remove this Mac's jobs. Remote machines keep theirs.";
+    "Press Clear again to remove this machine's jobs. Remote machines keep theirs.";
 /// What a failed Refresh or Clear says; the transport's words go to the log.
 const REQUEST_FAILED: &str = "The hub did not answer. Try again in a moment.";
 const NOTICE_ICON_SIZE: f32 = 12.;
@@ -412,7 +414,12 @@ impl Panel {
             cx.stop_propagation();
             return;
         }
-        if key == "," && keystroke.modifiers.platform {
+        let primary = if cfg!(windows) {
+            keystroke.modifiers.control
+        } else {
+            keystroke.modifiers.platform
+        };
+        if key == "," && primary {
             cx.defer(show_settings);
         } else if key == "tab" {
             if keystroke.modifiers.shift {
@@ -425,9 +432,9 @@ impl Panel {
         } else if matches!(key, "up" | "down") {
             self.focus.focus(window, cx);
             self.move_focus(if key == "up" { Step::Up } else { Step::Down }, cx);
-        } else if let Some(row) = row_key(key, keystroke.modifiers.platform)
+        } else if let Some(row) = row_key(key, primary)
             // A focused button handles its own Return and Space.
-            && (keystroke.modifiers.platform || self.focus.is_focused(window))
+            && (primary || self.focus.is_focused(window))
         {
             self.row_key(row, window, cx);
         } else {
@@ -682,7 +689,7 @@ enum Tone {
     Danger,
 }
 
-const CLEARED: &str = "Cleared this Mac's jobs";
+const CLEARED: &str = "Cleared this machine's jobs";
 const REFRESHED: &str = "Refreshed";
 const NO_LOG: &str = "This job has no log";
 const OPENING: &str = "Opening…";

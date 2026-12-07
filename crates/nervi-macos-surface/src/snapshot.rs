@@ -33,7 +33,6 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use crate::{
-    actions::MacRowActions,
     panel::{
         self, COMPACT_START_HEIGHT, Panel,
         connection::OfflineSince,
@@ -99,11 +98,16 @@ pub(crate) fn jobs(cx: &App) -> Option<Arc<JobsSnapshot>> {
 pub(crate) fn draw(out: PathBuf) {
     DRAWING.store(true, Ordering::Relaxed);
     std::fs::create_dir_all(&out).expect("the snapshot folder");
-    let text = gpui_platform::current_platform(true).text_system();
+    // The Windows headless platform supplies a placeholder text system. Use DirectWrite for the same glyphs as the live window.
+    let platform = gpui_platform::current_platform(!cfg!(windows));
+    let text = platform.text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text,
         Arc::new(PanelIcons),
+        #[cfg(target_os = "macos")]
         gpui_platform::current_headless_renderer,
+        #[cfg(windows)]
+        || Ok(Some(Box::new(gpui_wgpu::WgpuHeadlessRenderer::new()?))),
     );
     let all = sample(RIBBON_COUNTS[RIBBON_COUNTS.len() - 1]);
     cx.update(|cx| {
@@ -111,7 +115,10 @@ pub(crate) fn draw(out: PathBuf) {
         cx.set_global(OfflineSince(None));
         cx.set_global(Sample(Arc::clone(&all.0)));
         theme::environment_changed(cx);
-        panel::install_row_actions(cx, MacRowActions);
+        #[cfg(target_os = "macos")]
+        panel::install_row_actions(cx, crate::actions::MacRowActions);
+        #[cfg(windows)]
+        panel::install_row_actions(cx, crate::app::Desktop);
     });
     panels(&mut cx, &out, &all.0);
     settings_pages(&mut cx, &out, all.1);

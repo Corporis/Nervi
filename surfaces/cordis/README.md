@@ -14,7 +14,7 @@ in front as well), never also an in-app notice (`host.notice`). They go out with
 hub's notification id and the job as `activation`, answered by a
 `notificationResult` event that the page reports back to the hub.
 
-Its Settings button opens `nervi://settings`, the macOS app's Settings window.
+Its Settings button opens `nervi://settings`, the installed desktop app’s GPUI Settings window.
 
 The status ribbon is the macOS one: the same weights, length curve, motion
 style and colours (lifted 4% toward white on a dark background), sent as

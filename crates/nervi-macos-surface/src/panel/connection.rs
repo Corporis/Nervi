@@ -8,7 +8,12 @@
 use std::time::{Duration, Instant};
 
 use gpui::Global;
-use nervi_surface_core::store::JobsSnapshot;
+use nervi_surface_core::{
+    frame::JobView,
+    store::{HubProblem, JobsSnapshot},
+    tooltip::{self, Offline},
+};
+const ATTENTION_SECTION: &str = "attention";
 
 /// How long an offline stream still counts as connected.
 pub(crate) const GRACE: Duration = Duration::from_secs(8);
@@ -71,6 +76,36 @@ pub(crate) fn offline_since(
         (false, true) => Some(now),
         (true, true) => previous,
     }
+}
+
+/// The menu bar item's hover text: how many jobs are active and the first
+/// one that needs you, or that the hub is gone once the panel's grace has
+/// passed.
+pub(crate) fn tray_tooltip(
+    snapshot: &JobsSnapshot,
+    offline_since: Option<Instant>,
+    now: Instant,
+) -> String {
+    let offline = match (lost(snapshot, offline_since, now), &snapshot.problem) {
+        (false, _) => Offline::No,
+        (true, Some(HubProblem::Missing)) => Offline::NotInstalled,
+        (true, _) => Offline::HubDown,
+    };
+    tooltip::render(snapshot.summary.total, needs_you(snapshot), offline)
+}
+
+/// The first job, in the hub's order, that waits on the user.
+pub(crate) fn needs_you(snapshot: &JobsSnapshot) -> Option<&JobView> {
+    snapshot
+        .jobs
+        .iter()
+        .filter(|job| !super::list::is_member(job))
+        .find(|job| job.extensions.hub.section == ATTENTION_SECTION)
+}
+
+/// A tooltip's first line, for the menu's status item.
+pub(crate) fn headline(tooltip: &str) -> String {
+    tooltip.lines().next().unwrap_or_default().to_owned()
 }
 
 #[cfg(test)]

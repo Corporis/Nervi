@@ -7,11 +7,18 @@
 //! closed lid awake when the user allowed it ([`lid`]). The display still
 //! sleeps. Without a hub to say otherwise, the Mac sleeps as usual.
 
+#[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod assertion;
+#[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod clamshell;
+#[cfg(target_os = "macos")]
 pub(crate) mod lid;
+#[cfg(windows)]
+#[path = "../../../nervi-windows-surface/src/power.rs"]
+mod power;
+#[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod power;
 
@@ -19,18 +26,22 @@ use std::time::Duration;
 
 use gpui::{App, Task};
 use nervi_surface_core::frame::HubAwake;
+#[cfg(target_os = "macos")]
 use objc2_foundation::NSTimeZone;
 use serde_json::json;
 use time::{OffsetDateTime, UtcOffset};
 
 use crate::preferences::Preferences;
 use crate::settings_blob;
+#[cfg(target_os = "macos")]
 use assertion::Assertion;
+#[cfg(windows)]
+use power::Assertion;
 pub(crate) use power::{LOW_BATTERY_PERCENT, Power};
 
 /// How long an Ask keeps the Mac awake for its answer, as Settings offers it.
 pub(crate) const ASK_MINUTES: [i64; 5] = [0, 1, 5, 15, 30];
-pub(crate) const DEFAULT_ASK_MINUTES: i64 = 5;
+pub(crate) use crate::preferences::DEFAULT_ASK_MINUTES;
 /// How often battery, temperature and the helper's lease are looked at
 /// between frames.
 const TICK: Duration = Duration::from_secs(20);
@@ -156,6 +167,9 @@ impl Pause {
 
 /// Pause or resume, and apply it at once.
 pub(crate) fn pause(cx: &mut App, pause: Pause) {
+    #[cfg(windows)]
+    let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
+    #[cfg(target_os = "macos")]
     let offset = UtcOffset::from_whole_seconds(NSTimeZone::localTimeZone().secondsFromGMT() as i32)
         .unwrap_or(UtcOffset::UTC);
     let until = pause.until(OffsetDateTime::now_utc(), offset);
@@ -166,8 +180,10 @@ pub(crate) fn pause(cx: &mut App, pause: Pause) {
 #[derive(Default)]
 struct KeepAwake {
     assertion: Option<Assertion>,
+    #[cfg(target_os = "macos")]
     lid: lid::Lid,
     /// Sounds the lid's closing while the helper holds it.
+    #[cfg(target_os = "macos")]
     lid_watch: Option<Task<()>>,
     /// The last decision, for Settings.
     decision: Option<Decision>,
@@ -189,6 +205,7 @@ pub(crate) fn install(cx: &mut App) {
         }
     })
     .detach();
+    #[cfg(target_os = "macos")]
     cx.on_app_quit(|cx| {
         cx.default_global::<KeepAwake>().lid.set(false);
         async {}
@@ -216,27 +233,31 @@ pub(crate) fn update(cx: &mut App) {
             cx.update(update);
         })
     });
-    let lid = decision.holds() && lid::ready(&prefs);
-    let watch = lid && cx.default_global::<KeepAwake>().lid_watch.is_none();
-    let watch = watch.then(|| lid::watch(cx));
+    #[cfg(target_os = "macos")]
+    {
+        let lid = decision.holds() && lid::ready(&prefs);
+        let watch = lid && cx.default_global::<KeepAwake>().lid_watch.is_none();
+        let watch = watch.then(|| lid::watch(cx));
+        let state = cx.default_global::<KeepAwake>();
+        state.lid.set(lid);
+        if !lid {
+            state.lid_watch = None;
+        } else if watch.is_some() {
+            state.lid_watch = watch;
+        }
+    }
     let state = cx.default_global::<KeepAwake>();
     state.expiry = expiry;
-    state.lid.set(lid);
-    if !lid {
-        state.lid_watch = None;
-    } else if watch.is_some() {
-        state.lid_watch = watch;
-    }
     let changed = state.decision.replace(decision) != Some(decision);
     if decision.holds() != state.assertion.is_some() {
         state.assertion = if decision.holds() {
             Assertion::take()
-                .inspect_err(|status| tracing::error!(status, "cannot keep this Mac awake"))
+                .inspect_err(|status| tracing::error!(%status, "cannot prevent idle sleep"))
                 .ok()
         } else {
             None
         };
-        tracing::info!(?decision, lid, "keep awake");
+        tracing::info!(?decision, "keep awake");
     }
     if changed {
         crate::settings::refresh(cx);

@@ -1,20 +1,25 @@
-//! General → Sleep: keeping this Mac awake while its agents work
+//! General → Sleep: keeping this computer awake while its agents work
 //! (`crate::keep_awake`).
 
 use gpui::Context;
 use serde_json::json;
 
+#[cfg(target_os = "macos")]
+use super::controls::Tone;
 use super::{
     SettingsWindow,
-    controls::{Group, Tone, button, picker, toggle},
+    controls::{Group, button, picker, toggle},
     notifications::local_time,
     theme::Theme,
 };
-use crate::keep_awake::{
-    ASK_MINUTES, DEFAULT_ASK_MINUTES, Decision, LOW_BATTERY_PERCENT, Pause, lid,
-};
+#[cfg(target_os = "macos")]
+use crate::keep_awake::lid;
+use crate::keep_awake::{ASK_MINUTES, DEFAULT_ASK_MINUTES, Decision, LOW_BATTERY_PERCENT, Pause};
+#[cfg(target_os = "macos")]
 use crate::login_item::{self, LoginItem};
-use crate::preferences::{LidSound, Preferences};
+#[cfg(target_os = "macos")]
+use crate::preferences::LidSound;
+use crate::preferences::Preferences;
 
 pub(super) fn sleep(
     view: &SettingsWindow,
@@ -24,7 +29,7 @@ pub(super) fn sleep(
 ) -> Group {
     let group = Group::new("Sleep").row(toggle(
         "keep-awake",
-        "Keep Mac Awake While Agents Work",
+        "Keep Awake While Agents Work",
         prefs.keep_awake,
         true,
         theme,
@@ -32,7 +37,7 @@ pub(super) fn sleep(
         |_, on, cx| SettingsWindow::write(cx, [("keepAwake", json!(on))]),
     ));
     if !prefs.keep_awake {
-        return group.note("This Mac sleeps as usual, whatever its agents are doing.");
+        return group.note("This computer sleeps as usual, whatever its agents are doing.");
     }
     let group = ask_minutes(group, view, prefs, theme, cx);
     let group = lid_closed(group, view, prefs, theme, cx);
@@ -40,7 +45,7 @@ pub(super) fn sleep(
     group
         .note(state(crate::keep_awake::decision(cx)))
         .note(format!(
-            "Only agents on this Mac count. The display still sleeps, and on battery the Mac sleeps at {LOW_BATTERY_PERCENT}% or when it runs hot."
+            "Only agents on this computer count. The display still sleeps, and on battery the computer sleeps at {LOW_BATTERY_PERCENT}%."
         ))
 }
 
@@ -70,6 +75,27 @@ fn ask_minutes(
 }
 
 /// The closed-lid switch, the helper's state and the lid sound.
+#[cfg(windows)]
+fn lid_closed(
+    group: Group,
+    _: &SettingsWindow,
+    _: Preferences,
+    theme: Theme,
+    cx: &mut Context<SettingsWindow>,
+) -> Group {
+    group.button(button(
+        "lid-settings",
+        "Lid and Power Settings",
+        true,
+        theme,
+        cx,
+        |_, _| {
+            let _ = opener::open("ms-settings:powersleep");
+        },
+    ))
+}
+
+#[cfg(target_os = "macos")]
 fn lid_closed(
     group: Group,
     view: &SettingsWindow,
@@ -97,7 +123,7 @@ fn lid_closed(
         return group.note("Only Nervi.app, installed, can keep a closed lid awake.");
     }
     if !prefs.keep_awake_lid_closed {
-        return group.note("Closing the lid sleeps the Mac.");
+        return group.note("Closing the lid sleeps the computer.");
     }
     let selected = LidSound::ALL
         .iter()
@@ -136,7 +162,7 @@ fn lid_closed(
                 |_, _| login_item::open_login_items(),
             ));
     } else {
-        group = group.note("A closed lid stays awake while agents work. Without a sound, the Mac is going to sleep.");
+        group = group.note("A closed lid stays awake while agents work. Without a sound, the computer is going to sleep.");
     }
     match &view.helper_error {
         Some(error) => group.tone_note(
@@ -175,22 +201,28 @@ fn pause(
 /// What Nervi is doing about sleep right now, in a sentence.
 fn state(decision: Option<Decision>) -> String {
     match decision {
-        Some(Decision::Working(1)) => "Keeping this Mac awake: 1 agent is working.".into(),
-        Some(Decision::Working(n)) => format!("Keeping this Mac awake: {n} agents are working."),
+        Some(Decision::Working(1)) => "Keeping this computer awake: 1 agent is working.".into(),
+        Some(Decision::Working(n)) => {
+            format!("Keeping this computer awake: {n} agents are working.")
+        }
         Some(Decision::Asked(until)) => format!(
-            "Keeping this Mac awake until {} for an agent’s question.",
+            "Keeping this computer awake until {} for an agent’s question.",
             local_time(until.unix_timestamp())
         ),
         Some(Decision::Paused(until)) => {
             format!("Paused until {}.", local_time(until.unix_timestamp()))
         }
         Some(Decision::LowBattery) => {
-            format!("The battery is at {LOW_BATTERY_PERCENT}% or less: the Mac sleeps as usual.")
+            format!(
+                "The battery is at {LOW_BATTERY_PERCENT}% or less: the computer sleeps as usual."
+            )
         }
-        Some(Decision::Hot) => "The Mac is running hot: it sleeps as usual.".into(),
-        Some(Decision::Offline) => "Nervi cannot reach its hub: the Mac sleeps as usual.".into(),
+        Some(Decision::Hot) => "The computer is running hot: it sleeps as usual.".into(),
+        Some(Decision::Offline) => {
+            "Nervi cannot reach its hub: the computer sleeps as usual.".into()
+        }
         Some(Decision::Idle | Decision::Off) | None => {
-            "No agent on this Mac is working: it sleeps as usual.".into()
+            "No agent on this computer is working: it sleeps as usual.".into()
         }
     }
 }

@@ -6,6 +6,8 @@ use serde::Deserialize;
 
 use crate::settings_blob;
 
+pub(crate) const DEFAULT_ASK_MINUTES: i64 = 5;
+
 /// The smallest and largest panel width, in points.
 pub(crate) const PANEL_WIDTH_RANGE: (f32, f32) = (280., 560.);
 /// The smallest and largest saved panel height, in points. A fitted panel
@@ -78,7 +80,7 @@ impl Default for Preferences {
             has_seen_jobs: false,
             panel_shortcut_enabled: false,
             keep_awake: true,
-            keep_awake_ask_minutes: crate::keep_awake::DEFAULT_ASK_MINUTES,
+            keep_awake_ask_minutes: DEFAULT_ASK_MINUTES,
             keep_awake_paused_until: 0,
             keep_awake_lid_closed: false,
             keep_awake_lid_sound: LidSound::default(),
@@ -285,6 +287,7 @@ pub(crate) enum LidSound {
     Submarine,
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl LidSound {
     pub(crate) const ALL: [Self; 7] = [
         Self::Off,

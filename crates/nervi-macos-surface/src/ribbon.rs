@@ -308,6 +308,22 @@ pub(crate) struct RibbonFrame {
 }
 
 impl RibbonFrame {
+    #[cfg(windows)]
+    pub(crate) fn icon(&self) -> Result<Icon, BadIcon> {
+        // Explorer provides a square slot. Keep the ribbon thickness and scale its length to the available width.
+        let icon = Self {
+            slot_width: 18.,
+            width: 4. + (self.width / ACTIVE_SLOT).clamp(0., 1.) * 14.,
+            height: self.height,
+            stops: self.stops.clone(),
+            dark: self.dark,
+            opacity: self.opacity,
+        };
+        let (rgba, width, height) = icon.raster();
+        Icon::from_rgba(rgba, width, height)
+    }
+
+    #[cfg(not(windows))]
     pub(crate) fn icon(&self) -> Result<Icon, BadIcon> {
         let (pixels, width, height) = self.raster();
         Icon::from_rgba(pixels, width, height)

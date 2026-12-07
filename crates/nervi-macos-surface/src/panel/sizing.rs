@@ -8,11 +8,16 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollHandle, Size, Window, canvas, div,
     prelude::*, px, size, svg,
 };
+#[cfg(target_os = "macos")]
 use objc2::{MainThreadMarker, rc::Retained};
+#[cfg(target_os = "macos")]
 use objc2_app_kit::{NSApplication, NSWindow};
+#[cfg(target_os = "macos")]
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-use super::{PANEL_TITLE, Panel, theme::Theme, tooltip::tip};
+#[cfg(target_os = "macos")]
+use super::PANEL_TITLE;
+use super::{Panel, theme::Theme, tooltip::tip};
 use crate::{
     app::update_preferences,
     preferences::{PANEL_HEIGHT_RANGE, PANEL_WIDTH_RANGE, Preferences},
@@ -26,6 +31,7 @@ const FITTED_MIN_HEIGHT: f32 = 80.;
 /// A drag shorter than this is a click on the grip, not a resize.
 const RESIZE_THRESHOLD: f32 = 2.;
 /// AppKit frames closer than this are already the size asked for.
+#[cfg(target_os = "macos")]
 const FRAME_TOLERANCE: f64 = 0.5;
 const GRIP_SIZE: f32 = 16.;
 const RESIZE_LABEL: &str = "Resize panel";
@@ -41,8 +47,26 @@ pub(crate) fn last_fit(cx: &App) -> Option<f32> {
     cx.try_global::<LastFit>().map(|fit| fit.0)
 }
 
+#[cfg(target_os = "macos")]
+type ScreenPoint = NSPoint;
+#[cfg(windows)]
+type ScreenPoint = Point<f64>;
+#[cfg(target_os = "macos")]
+type Native = Retained<NSWindow>;
+#[cfg(windows)]
+type Native = ();
+#[cfg(windows)]
+#[derive(Default)]
+pub(super) struct NativePanel;
+#[cfg(windows)]
+impl NativePanel {
+    pub(super) fn get(&self) -> Option<Native> {
+        Some(())
+    }
+}
+
 pub(super) struct ResizeDrag {
-    start: NSPoint,
+    start: ScreenPoint,
     original: Size<Pixels>,
     target: Size<Pixels>,
 }
@@ -51,9 +75,11 @@ pub(super) struct ResizeDrag {
 ///
 /// Only a visible window is kept: until the new panel is on screen, the
 /// lookup is repeated rather than pinned to whatever matched first.
+#[cfg(target_os = "macos")]
 #[derive(Default)]
 pub(super) struct NativePanel(Option<Retained<NSWindow>>);
 
+#[cfg(target_os = "macos")]
 impl NativePanel {
     pub(super) fn get(&mut self) -> Option<Retained<NSWindow>> {
         if let Some(window) = &self.0 {
@@ -77,7 +103,7 @@ impl Panel {
     /// is dragging.
     pub(super) fn fit_listener(
         &self,
-        native: Option<Retained<NSWindow>>,
+        native: Option<Native>,
         item_count: usize,
         prefs: Preferences,
         coaching: bool,
@@ -103,16 +129,21 @@ impl Panel {
             if !coaching && prefs.fit_panel && last_fit(cx) != Some(height) {
                 cx.set_global(LastFit(height));
             }
-            resize_panel(native.clone(), target, cx);
+            resize_panel(native.clone(), target, window, cx);
         }
     }
 
-    fn drag_to_mouse(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    fn drag_to_mouse(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(native) = self.native.get() else {
             return;
         };
         let Some(drag) = &mut self.drag else { return };
-        let mouse = panel_screen_point(&native, position);
+        let mouse = panel_screen_point(&native, position, window);
         let target = size(
             (drag.original.width + px((mouse.x - drag.start.x) as f32))
                 .clamp(px(PANEL_WIDTH_RANGE.0), px(PANEL_WIDTH_RANGE.1)),
@@ -121,12 +152,17 @@ impl Panel {
         );
         if target != drag.target {
             drag.target = target;
-            resize_panel(native, target, cx);
+            resize_panel(native, target, window, cx);
         }
     }
 
-    fn finish_resize(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        self.drag_to_mouse(position, cx);
+    fn finish_resize(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drag_to_mouse(position, window, cx);
         let Some(drag) = self.drag.take() else { return };
         let moved = |to: Pixels, from: Pixels| (to - from).as_f32().abs() >= RESIZE_THRESHOLD;
         let width_changed = moved(drag.target.width, drag.original.width);
@@ -157,7 +193,7 @@ impl Panel {
         };
         let original = window.viewport_size();
         self.drag = Some(ResizeDrag {
-            start: panel_screen_point(&native, event.position),
+            start: panel_screen_point(&native, event.position, window),
             original,
             target: original,
         });
@@ -199,17 +235,20 @@ fn drag_tracker(cx: &Context<Panel>) -> gpui::Canvas<()> {
         |_, _, _| (),
         move |_, (), window, _| {
             let moved = weak.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && event.dragging() {
                     // Gone means the panel closed mid-drag; nothing to resize.
-                    let _ = moved.update(cx, |panel, cx| panel.drag_to_mouse(event.position, cx));
+                    let _ = moved.update(cx, |panel, cx| {
+                        panel.drag_to_mouse(event.position, window, cx)
+                    });
                 }
             });
             let released = weak.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                    let _ =
-                        released.update(cx, |panel, cx| panel.finish_resize(event.position, cx));
+                    let _ = released.update(cx, |panel, cx| {
+                        panel.finish_resize(event.position, window, cx)
+                    });
                 }
             });
         },
@@ -246,7 +285,8 @@ fn panel_height(prefs: Preferences, content: f32) -> f32 {
 }
 
 /// A point in the panel, in AppKit screen coordinates.
-fn panel_screen_point(native: &NSWindow, position: Point<Pixels>) -> NSPoint {
+#[cfg(target_os = "macos")]
+fn panel_screen_point(native: &NSWindow, position: Point<Pixels>, _: &Window) -> NSPoint {
     let content = native.contentRectForFrameRect(native.frame());
     NSPoint::new(
         content.origin.x + f64::from(position.x.as_f32()),
@@ -255,7 +295,8 @@ fn panel_screen_point(native: &NSWindow, position: Point<Pixels>) -> NSPoint {
 }
 
 /// Keep the top edge where it is and the panel on its screen.
-fn resize_panel(native: Retained<NSWindow>, target: Size<Pixels>, cx: &App) {
+#[cfg(target_os = "macos")]
+fn resize_panel(native: Retained<NSWindow>, target: Size<Pixels>, _: &mut Window, cx: &App) {
     let frame = native.frame();
     let mut next = native.frameRectForContentRect(NSRect::new(
         NSPoint::new(0., 0.),
@@ -288,6 +329,23 @@ fn resize_panel(native: Retained<NSWindow>, target: Size<Pixels>, cx: &App) {
             }
         })
         .detach();
+}
+
+#[cfg(windows)]
+fn panel_screen_point(_: &Native, position: Point<Pixels>, window: &Window) -> ScreenPoint {
+    let point = window.bounds().origin + position;
+    gpui::point(f64::from(point.x.as_f32()), -f64::from(point.y.as_f32()))
+}
+
+#[cfg(windows)]
+fn resize_panel(_: Native, target: Size<Pixels>, window: &mut Window, _: &App) {
+    if window.viewport_size() != target {
+        window.on_next_frame(move |window, _| {
+            if window.viewport_size() != target {
+                window.resize(target);
+            }
+        });
+    }
 }
 
 #[cfg(test)]

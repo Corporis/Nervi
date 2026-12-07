@@ -8,10 +8,13 @@
 //! strengthens the ink.
 
 use gpui::{App, Global, Rgba, Window, WindowAppearance, WindowBackgroundAppearance};
+#[cfg(target_os = "macos")]
 use objc2_app_kit::NSWorkspace;
+#[cfg(target_os = "macos")]
 use objc2_foundation::{NSString, NSUserDefaults};
 
 /// The global default holding the user's accent colour; absent means blue.
+#[cfg(target_os = "macos")]
 const ACCENT_KEY: &str = "AppleAccentColor";
 
 /// Whether an appearance draws on a dark background. The panel and the menu
@@ -38,7 +41,7 @@ pub(crate) fn window_dark(window: &Window, cx: &App) -> bool {
 #[derive(Clone, Copy)]
 struct Environment {
     display: Display,
-    accent: Option<isize>,
+    accent: [Rgba; 2],
 }
 
 impl Global for Environment {}
@@ -47,7 +50,7 @@ impl Environment {
     fn read() -> Self {
         Self {
             display: Display::current(),
-            accent: saved_accent(),
+            accent: [system_accent(false), system_accent(true)],
         }
     }
 }
@@ -66,6 +69,7 @@ pub(crate) struct Display {
 }
 
 impl Display {
+    #[cfg(target_os = "macos")]
     pub(super) fn current() -> Self {
         // A snapshot run draws on the defaults, whatever this Mac uses.
         #[cfg(feature = "snapshot")]
@@ -76,6 +80,29 @@ impl Display {
         Self {
             increase_contrast: workspace.accessibilityDisplayShouldIncreaseContrast(),
             reduce_transparency: workspace.accessibilityDisplayShouldReduceTransparency(),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn current() -> Self {
+        #[cfg(feature = "snapshot")]
+        if crate::snapshot::drawing() {
+            return Self::default();
+        }
+        let user = windows_registry::CURRENT_USER;
+        let increase_contrast = user
+            .open(r"Control Panel\Accessibility\HighContrast")
+            .and_then(|k| k.get_string("Flags"))
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .is_some_and(|flags| flags & 1 != 0);
+        let reduce_transparency = user
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|k| k.get_u32("EnableTransparency"))
+            .is_ok_and(|v| v == 0);
+        Self {
+            increase_contrast,
+            reduce_transparency,
         }
     }
 
@@ -175,19 +202,25 @@ pub(crate) struct Theme {
 impl Theme {
     /// Light or dark from the window; the rest as last read by
     /// [`environment_changed`].
-    pub(super) fn for_window(window: &Window, cx: &App) -> Self {
+    pub(crate) fn for_window(window: &Window, cx: &App) -> Self {
         let environment = cx
             .try_global::<Environment>()
             .copied()
             .unwrap_or_else(Environment::read);
-        Self::new(
-            window_dark(window, cx),
+        let dark = window_dark(window, cx);
+        Self::with_accent(
+            dark,
             environment.display,
-            environment.accent,
+            environment.accent[usize::from(dark)],
         )
     }
 
+    #[cfg(any(test, feature = "snapshot"))]
     pub(crate) fn new(dark: bool, display: Display, accent_code: Option<isize>) -> Self {
+        Self::with_accent(dark, display, accent_color(accent_code, dark))
+    }
+
+    fn with_accent(dark: bool, display: Display, accent: Rgba) -> Self {
         let side = usize::from(dark);
         let inks = if display.increase_contrast {
             &HIGH_CONTRAST_INKS
@@ -195,7 +228,6 @@ impl Theme {
             &STANDARD_INKS[side]
         };
         let ink = |alpha: f32| with_alpha(if dark { 0xffffff } else { 0x000000 }, alpha);
-        let accent = accent_color(accent_code, dark);
         let (tint, opacity) = MATERIAL[side];
         Self {
             dark,
@@ -225,6 +257,7 @@ impl Theme {
 }
 
 /// The system accent on a light or dark background.
+#[cfg(target_os = "macos")]
 pub(crate) fn system_accent(dark: bool) -> Rgba {
     accent_color(saved_accent(), dark)
 }
@@ -234,7 +267,21 @@ pub(crate) fn opaque_required() -> bool {
     Display::current().opaque()
 }
 
+#[cfg(windows)]
+pub(crate) fn system_accent(dark: bool) -> Rgba {
+    #[cfg(feature = "snapshot")]
+    if crate::snapshot::drawing() {
+        return accent_color(None, dark);
+    }
+    use windows::UI::ViewManagement::{UIColorType, UISettings};
+    UISettings::new()
+        .and_then(|settings| settings.GetColorValue(UIColorType::Accent))
+        .map(|color| with_alpha(u32::from_be_bytes([0, color.R, color.G, color.B]), 1.))
+        .unwrap_or_else(|_| accent_color(None, dark))
+}
+
 /// The accent the user picked in System Settings, if not the default.
+#[cfg(target_os = "macos")]
 fn saved_accent() -> Option<isize> {
     #[cfg(feature = "snapshot")]
     if crate::snapshot::drawing() {

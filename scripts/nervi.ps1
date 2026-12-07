@@ -177,6 +177,25 @@ function Install-Nervi {
     New-Item -Path $key -Force | Out-Null
     Set-ItemProperty -Path $key -Name 'DisplayName' -Value 'Nervi'
 
+    $protocol = 'HKCU:\Software\Classes\nervi'
+    $command = '"{0}" "%1"' -f $shortcut.TargetPath
+    New-Item -Path "$protocol\shell\open\command" -Force | Out-Null
+    Set-Item -LiteralPath $protocol -Value 'URL:Nervi'
+    Set-ItemProperty -LiteralPath $protocol -Name 'URL Protocol' -Value ''
+    Set-Item -LiteralPath "$protocol\shell\open\command" -Value $command
+    $companion = @{
+        plugin = 'app.nervi.cordis'
+        executable = 'nervi-hub.exe'
+        settingsFields = @('statusColors','panelColumns','ribbonLengthScale','ribbonThickness','hideWhenIdle',
+            'animationsEnabled','respectSystemReduceMotion','ribbonMotionStyle','ribbonRootsOnly','panelGroupMode',
+            'panelMemberVisibility','notifyRequired','notifyUrgent','notifyFailure','notifyUnresponsive',
+            'notifyLongSuccess','notifyTurnComplete','notificationsPaused','notificationsPausedUntil',
+            'notificationSoundEnabled','longTaskSuccessThresholdSeconds','dndEnabled','dndStartMinutes',
+            'dndEndMinutes','mutedProducerIds','mutedProjectIds')
+    }
+    [IO.File]::WriteAllText([IO.Path]::ChangeExtension($shortcut.TargetPath, 'cordis.json'),
+        ($companion | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+
     Write-Host "Installed to $InstallDir"
     Write-Host "Shortcut: $link"
     Write-Host ''
@@ -186,6 +205,12 @@ function Install-Nervi {
 
 function Uninstall-Nervi {
     Assert-InstallStopped
+    $protocol = 'HKCU:\Software\Classes\nervi'
+    $handler = Get-Item -LiteralPath "$protocol\shell\open\command" -ErrorAction SilentlyContinue
+    $expected = '"{0}" "%1"' -f (Join-Path $InstallDir 'nervi-windows-surface.exe')
+    if ($handler -and $handler.GetValue('') -eq $expected) {
+        Remove-Item -LiteralPath $protocol -Recurse -Force
+    }
     foreach ($path in @((Join-Path $StartMenu 'Nervi.lnk'),
                         "HKCU:\Software\Classes\AppUserModelId\$Aumid",
                         $InstallDir)) {
@@ -241,10 +266,11 @@ function Invoke-VerifyLoop {
 }
 
 function Start-Surface {
-    param([string]$Directory)
+    param([string]$Directory, [string]$Argument = '')
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = Join-Path $Directory 'nervi-windows-surface.exe'
     $info.WorkingDirectory = $Directory
+    $info.Arguments = $Argument
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     return [System.Diagnostics.Process]::Start($info)
@@ -300,6 +326,16 @@ function Invoke-VerifySurface {
         if ($surface.MainWindowTitle -ne 'Nervi') { throw 'The second launch did not reopen the GPUI panel.' }
         $health = Invoke-RestMethod -Uri "$Ingest/v1/health"
         if ($health.watchers -ne 1) { throw 'the second instance opened an extra stream' }
+
+        $settings = Start-Surface $Release 'nervi://settings'
+        if (-not $settings.WaitForExit(10000) -or $settings.ExitCode -ne 0) { throw 'The settings link did not reach the running surface.' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        do {
+            $surface.Refresh()
+            if ($surface.MainWindowTitle -eq 'Nervi Settings') { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($surface.MainWindowTitle -ne 'Nervi Settings') { throw 'The settings link did not open GPUI Settings.' }
 
         Stop-Process -Id $surface.Id -Force
         Write-Host 'ALL OK — GPUI panel closes to tray and reopens on second launch with one hub subscription'

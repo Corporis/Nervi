@@ -41,13 +41,17 @@ const CLEAR: Tool = Tool {
     id: "clear",
     icon: "clear.svg",
     label: "Clear",
-    help: "Clear this Mac's jobs (remote machines keep theirs)",
+    help: "Clear this machine's jobs (remote machines keep theirs)",
 };
 const SETTINGS: Tool = Tool {
     id: "settings",
     icon: "settings.svg",
     label: "Settings",
-    help: "Settings (⌘,)",
+    help: if cfg!(windows) {
+        "Settings (Ctrl+,)"
+    } else {
+        "Settings (⌘,)"
+    },
 };
 
 /// A header count: its words, and whether it is the live figure.

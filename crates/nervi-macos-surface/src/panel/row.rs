@@ -31,7 +31,7 @@ const ROOT_INDENT: f32 = 12.;
 const MEMBER_INDENT: f32 = 26.;
 /// The space between a row's slots and columns.
 const ROW_GAP: f32 = 8.;
-const MONOSPACE: &str = "Menlo";
+use super::MONOSPACE;
 /// The tree marker on a child row.
 const CHILD_MARKER: &str = "↳";
 

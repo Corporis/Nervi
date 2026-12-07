@@ -16,7 +16,7 @@ use crate::preferences::Preferences;
 pub(crate) const SETUP_GUIDE_URL: &str = "https://github.com/Corporis/Nervi#documentation";
 const STATE_ICON_SIZE: f32 = 28.;
 const GUIDE_WIDTH: f32 = 380.;
-const MONOSPACE: &str = "Menlo";
+use super::MONOSPACE;
 
 /// The agents the guide has install commands for.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -102,7 +102,7 @@ pub(super) fn empty_copy(
         ),
         (Connection::Lost, Some(HubProblem::Missing)) => copy(
             "Nervi hub not found",
-            "Nervi could not find nervi-hub on this Mac. Reinstall Nervi, or install nervi-hub, then choose Retry.",
+            "Nervi could not find nervi-hub on this machine. Reinstall Nervi, or install nervi-hub, then choose Retry.",
         ),
         (Connection::Lost, Some(HubProblem::Failed(reason))) => EmptyCopy {
             alert: (!reason.is_empty()).then_some(reason.as_str()),
@@ -110,7 +110,7 @@ pub(super) fn empty_copy(
         },
         (Connection::Lost, Some(HubProblem::Incompatible)) => copy(
             "Nervi hub needs an update",
-            "The running hub is from another version of Nervi. Quit it, or restart this Mac, so this version can start its own.",
+            "The running hub is from another version of Nervi. Quit it, or restart this machine, so this version can start its own.",
         ),
         (Connection::Lost, None) if ever_connected => copy(
             "Connection interrupted",

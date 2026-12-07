@@ -9,19 +9,32 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+snapshot = ["gpui/test-support", "gpui_platform/test-support", "dep:gpui_wgpu", "nervi-surface-core/testkit"]
+
 [dependencies]
 nervi-surface-core = { path = "../nervi-surface-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-time = "0.3"
+time = { version = "0.3", features = ["local-offset"] }
 tiny-skia = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false }
+gpui_wgpu = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", optional = true, features = ["test-support"] }
 gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false }
 async-channel = "2"
 tray-icon = { version = "0.25.1", default-features = false }
 windows-registry = "0.6"
 tauri-winrt-notification = "0.8"
-opener = "0.8"
+opener = { version = "0.8", features = ["reveal"] }
 display-info = "0.5.10"
+global-hotkey = "0.11"
+keepawake = "0.6.1"
+windows = { version = "0.62", features = ["Globalization_DateTimeFormatting", "System_Power", "UI_Notifications", "UI_ViewManagement"] }
+clipboard-win = "5.4"
+tracing = "0.1"
+
+[target.'cfg(windows)'.dev-dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false, features = ["test-support"] }
+nervi-surface-core = { path = "../nervi-surface-core", features = ["testkit"] }

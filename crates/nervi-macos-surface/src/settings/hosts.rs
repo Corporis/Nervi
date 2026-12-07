@@ -18,9 +18,9 @@ pub(super) fn machines(
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
 ) -> Vec<Group> {
-    let this_mac = Group::new("This Mac")
+    let this_mac = Group::new("This Computer")
         .row(value(local_name(), "Always Available", theme))
-        .note("Jobs on this Mac report under its own name. Any other name a job reports is shown as it is.");
+        .note("Jobs on this computer report under its own name. Any other name a job reports is shown as it is.");
     let mut hosts = Group::new("SSH Hosts");
     if let Some(error) = &view.hub_error {
         hosts = hosts.tone_note(error.clone(), Tone::Danger);
@@ -151,8 +151,8 @@ fn diagnostics(
         .map(|machine| machine["state"].as_str().unwrap_or("unknown").to_owned())
         .collect();
     [
-        format!("Nervi.app {VERSION}"),
-        format!("macOS {os}"),
+        format!("Nervi {VERSION}"),
+        format!("{OS_NAME} {os}"),
         format!("Hub: {hub} at {BASE_URL}"),
         format!(
             "Stream: {}{}",
@@ -183,6 +183,20 @@ fn diagnostics(
 }
 
 /// `sw_vers -productVersion`, or "unknown".
+#[cfg(windows)]
+const OS_NAME: &str = "Windows";
+#[cfg(target_os = "macos")]
+const OS_NAME: &str = "macOS";
+
+#[cfg(windows)]
+fn os_version() -> String {
+    windows_registry::LOCAL_MACHINE
+        .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .and_then(|key| key.get_string("CurrentBuildNumber"))
+        .map(|build| format!("build {build}"))
+        .unwrap_or_else(|_| "unknown".into())
+}
+#[cfg(target_os = "macos")]
 fn os_version() -> String {
     std::process::Command::new("/usr/bin/sw_vers")
         .arg("-productVersion")
@@ -237,7 +251,7 @@ pub(super) fn about(
         .row(
             detail(
                 "Private by Design",
-                "Jobs and their timelines stay in memory. Only settings are saved on this Mac.",
+                "Jobs and their timelines stay in memory. Only settings are saved on this computer.",
                 [],
                 theme,
             )
@@ -308,7 +322,7 @@ mod tests {
             watchers: 2,
         });
         let text = diagnostics(Some(&health), &snapshot, "26.1");
-        assert!(text.contains(VERSION) && text.contains("macOS 26.1"));
+        assert!(text.contains(VERSION) && text.contains(&format!("{OS_NAME} 26.1")));
         assert!(text.contains("version 0.1.0, protocol 2"));
         assert!(text.contains("Jobs: 1"));
         assert!(!text.contains("secret-project") && !text.contains("password"));

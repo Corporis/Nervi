@@ -16,13 +16,11 @@ use gpui::{
 };
 use nervi_surface_core::{
     action::RowAction,
-    frame::JobView,
     locate::{FileProbe, HubLocator},
     log::Throttle,
     panel::can_reopen,
-    store::{HubProblem, JobsSnapshot, JobsStore, Notifications},
+    store::{JobsSnapshot, JobsStore, Notifications},
     stream::stream_path,
-    tooltip::{self, Offline},
 };
 use objc2_app_kit::NSWorkspace;
 use tray_icon::{
@@ -37,7 +35,7 @@ use crate::notifications;
 use crate::observers;
 use crate::panel::{
     self, PANEL_TITLE, Panel,
-    connection::{GRACE, OfflineSince, lost, offline_since},
+    connection::{GRACE, OfflineSince, headline, offline_since, tray_tooltip},
     theme::is_dark,
 };
 use crate::panel_icons::PanelIcons;
@@ -57,8 +55,7 @@ const QUIT_ID: &str = "quit";
 const SETTINGS_ID: &str = "settings";
 const SHOW_ID: &str = "show";
 const ABOUT_ID: &str = "about";
-/// The hub's section of the jobs the tooltip names first.
-const ATTENTION_SECTION: &str = "attention";
+
 /// How long after an appearance notification NSApp reports the new look.
 const APPEARANCE_SETTLE: Duration = Duration::from_millis(200);
 /// How often a ribbon that is not moving checks whether it should.
@@ -467,32 +464,6 @@ fn update_snapshot(snapshot: Arc<JobsSnapshot>, cx: &mut App) {
     crate::settings::snapshot_changed(cx);
 }
 
-/// The menu bar item's hover text: how many jobs are active and the first
-/// one that needs you, or that the hub is gone once the panel's grace has
-/// passed.
-fn tray_tooltip(snapshot: &JobsSnapshot, offline_since: Option<Instant>, now: Instant) -> String {
-    let offline = match (lost(snapshot, offline_since, now), &snapshot.problem) {
-        (false, _) => Offline::No,
-        (true, Some(HubProblem::Missing)) => Offline::NotInstalled,
-        (true, _) => Offline::HubDown,
-    };
-    tooltip::render(snapshot.summary.total, needs_you(snapshot), offline)
-}
-
-/// The first job, in the hub's order, that waits on the user.
-fn needs_you(snapshot: &JobsSnapshot) -> Option<&JobView> {
-    snapshot
-        .jobs
-        .iter()
-        .filter(|job| !panel::list::is_member(job))
-        .find(|job| job.extensions.hub.section == ATTENTION_SECTION)
-}
-
-/// A tooltip's first line, for the menu's status item.
-fn headline(tooltip: &str) -> String {
-    tooltip.lines().next().unwrap_or_default().to_owned()
-}
-
 fn update_tooltip(cx: &mut App) {
     let since = cx.try_global::<OfflineSince>().and_then(|since| since.0);
     let surface = cx.global_mut::<Surface>();
@@ -772,6 +743,8 @@ fn report(throttle: &mut Throttle, what: &'static str, error: &dyn Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::panel::connection::needs_you;
+    use nervi_surface_core::store::HubProblem;
 
     #[test]
     fn only_the_settings_link_opens_settings() {

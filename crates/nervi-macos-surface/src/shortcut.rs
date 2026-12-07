@@ -10,7 +10,10 @@ use global_hotkey::{
 use gpui::{App, Global};
 
 /// How Settings and the menu name the shortcut.
+#[cfg(target_os = "macos")]
 pub(crate) const TITLE: &str = "⌃⌥N";
+#[cfg(windows)]
+pub(crate) const TITLE: &str = "Ctrl+Alt+N";
 
 struct Shortcut {
     manager: GlobalHotKeyManager,
