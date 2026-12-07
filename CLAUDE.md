@@ -7,7 +7,7 @@
 
 **Nervi** — agent/job status for your machines. Hooks push jobs over loopback HTTP to the **`nervi-hub` daemon** (`127.0.0.1:17890`, state authority); peer **surfaces** render it: the macOS menu-bar app **Nervi.app**, the tmux plugin, the VS Code extension and the Cordis plugin. Nervi does **not** run agents.
 
-Stack: Rust only for native code — `nervi-hub`, the macOS app (Rust + GPUI) with its closed-lid helper, and the tmux helper (`crates/`); tmux plugin entry (`surfaces/tmux/`), marketplace hooks (`plugins/nervi/` — Claude Node, Codex Python, Grok HTTP). There is no Swift and no Windows surface.
+Stack: Rust only for native code — `nervi-hub`, the macOS and Windows GPUI apps, the macOS closed-lid helper, and the tmux helper (`crates/`); tmux plugin entry (`surfaces/tmux/`), marketplace hooks (`plugins/nervi/` — Claude Node, Codex Python, Grok HTTP).
 
 ## Where things live
 
@@ -15,6 +15,7 @@ Stack: Rust only for native code — `nervi-hub`, the macOS app (Rust + GPUI) wi
 |------|------|
 | State hub daemon | `crates/nervi-hub/` (ingest contract, SSE frames, resident lifecycle) |
 | macOS app (surface) | `crates/nervi-macos-surface/` → `Nervi.app`, bundle id `app.nervi.Nervi` (ribbon, panel, notifications, keep awake, Settings; icons in `assets/Assets.xcassets`) |
+| Windows tray | `crates/nervi-windows-surface/` (shared GPUI panel, Settings and ribbon; Windows installation and activation) |
 | Closed-lid helper | `crates/nervi-awake-helper/` → root LaunchDaemon in `Nervi.app` (`LaunchDaemons/app.nervi.Nervi.awake.plist`); sets `pmset disablesleep` only while the app's lease (`nervi-platform` `awake`) is fresh |
 | Cordis surface | `surfaces/cordis/` (web plugin: `manifest.json` + `web/`) |
 | Cordis tests | `testing/cordis/` (model tests) |

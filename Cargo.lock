@@ -3403,7 +3403,6 @@ dependencies = [
  "serde_json",
  "tauri-winrt-notification",
  "time",
- "tiny-skia",
  "tracing",
  "tray-icon",
  "windows 0.62.2",

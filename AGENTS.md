@@ -5,6 +5,7 @@ Agent entry for Codex / Grok / other harnesses. Same contract as [`CLAUDE.md`](.
 ## Repo map
 
 - **macOS app:** `crates/nervi-macos-surface/` → `Nervi.app` (Rust + GPUI, the only UI framework; display surface) + `crates/nervi-awake-helper/` (root helper for a closed lid)
+- **Windows tray app:** `crates/nervi-windows-surface/` (shared GPUI panel, Settings and ribbon)
 - **Surfaces:** `surfaces/cordis/`, `surfaces/tmux/` — named for their host app
 - **Cordis tests:** `testing/cordis/` — model tests
 - **Plugin tests:** `testing/plugin/`
