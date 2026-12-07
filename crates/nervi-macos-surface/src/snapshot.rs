@@ -132,7 +132,7 @@ fn prefs() -> Preferences {
 
 /// One panel picture.
 struct PanelState<'a> {
-    name: &'static str,
+    name: &'a str,
     dark: bool,
     jobs: &'a Arc<JobsSnapshot>,
     expanded: Option<&'static str>,
@@ -163,13 +163,24 @@ fn panels(cx: &mut HeadlessAppContext, out: &Path, all: &Arc<JobsSnapshot>) {
         state("panel-offline-dark", true, &offline, None, false),
         state("panel-coach-dark", true, &empty, None, true),
     ];
+    let paired: Vec<_> = RIBBON_COUNTS
+        .into_iter()
+        .filter(|&count| count > 0)
+        .map(|count| (count, sample(count).0))
+        .collect();
+    let names: Vec<_> = paired
+        .iter()
+        .map(|(count, _)| format!("panel-paired-{count}-dark"))
+        .collect();
     for PanelState {
         name,
         dark,
         jobs,
         expanded,
         first_run,
-    } in states
+    } in states.into_iter().chain(paired.iter().zip(&names).map(|((_, jobs), name)| {
+        PanelState { name, dark: true, jobs, expanded: None, first_run: false }
+    }))
     {
         cx.update(|cx| {
             cx.set_global(Appearance(dark));
