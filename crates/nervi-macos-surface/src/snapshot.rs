@@ -121,6 +121,25 @@ pub(crate) fn draw(out: PathBuf) {
         panel::install_row_actions(cx, crate::app::Desktop);
     });
     panels(&mut cx, &out, &all.0);
+    for dark in [false, true] {
+        cx.update(|cx| cx.set_global(Appearance(dark)));
+        let (width, height) = crate::tray_menu::SIZE;
+        let window = cx
+            .open_window(size(px(width), px(height)), |window, cx| {
+                cx.new(|cx| crate::tray_menu::TrayMenu::new("2 agents working".into(), window, cx))
+            })
+            .expect("a headless tray menu");
+        save(
+            &mut cx,
+            window,
+            &out,
+            if dark {
+                "tray-menu-dark"
+            } else {
+                "tray-menu-light"
+            },
+        );
+    }
     settings_pages(&mut cx, &out, all.1);
     ribbons(&mut cx, &out);
     tokens(&out);

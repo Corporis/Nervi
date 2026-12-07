@@ -3,13 +3,10 @@
 //! The hub counts what is at work on this machine (`JobsSnapshot::awake`);
 //! this module only applies the user's settings, the battery and the
 //! temperature to it ([`decide`]) and acts on the answer: one idle-sleep
-//! assertion ([`assertion`]), and a lease for the root helper that holds a
+//! assertion held by GPUI, and a lease for the root helper that holds a
 //! closed lid awake when the user allowed it ([`lid`]). The display still
 //! sleeps. Without a hub to say otherwise, the Mac sleeps as usual.
 
-#[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
-mod assertion;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod clamshell;
@@ -33,10 +30,6 @@ use time::{OffsetDateTime, UtcOffset};
 
 use crate::preferences::Preferences;
 use crate::settings_blob;
-#[cfg(target_os = "macos")]
-use assertion::Assertion;
-#[cfg(windows)]
-use power::Assertion;
 pub(crate) use power::{LOW_BATTERY_PERCENT, Power};
 
 /// How long an Ask keeps the Mac awake for its answer, as Settings offers it.
@@ -179,7 +172,8 @@ pub(crate) fn pause(cx: &mut App, pause: Pause) {
 
 #[derive(Default)]
 struct KeepAwake {
-    assertion: Option<Assertion>,
+    assertion: Option<gpui::ActivityGuard>,
+    acquiring: Option<Task<()>>,
     #[cfg(target_os = "macos")]
     lid: lid::Lid,
     /// Sounds the lid's closing while the helper holds it.
@@ -249,15 +243,23 @@ pub(crate) fn update(cx: &mut App) {
     let state = cx.default_global::<KeepAwake>();
     state.expiry = expiry;
     let changed = state.decision.replace(decision) != Some(decision);
-    if decision.holds() != state.assertion.is_some() {
-        state.assertion = if decision.holds() {
-            Assertion::take()
-                .inspect_err(|status| tracing::error!(%status, "cannot prevent idle sleep"))
-                .ok()
-        } else {
-            None
-        };
-        tracing::info!(?decision, "keep awake");
+    if !decision.holds() {
+        state.acquiring = None;
+        state.assertion = None;
+    } else if state.assertion.is_none() && state.acquiring.is_none() {
+        let request = cx.prevent_idle_sleep("Local agents are working");
+        let acquiring = cx.spawn(async move |cx| {
+            let guard = request
+                .await
+                .inspect_err(|error| tracing::error!(%error, "cannot prevent idle sleep"))
+                .ok();
+            cx.update(|cx| {
+                let state = cx.default_global::<KeepAwake>();
+                state.assertion = guard;
+                state.acquiring = None;
+            });
+        });
+        cx.default_global::<KeepAwake>().acquiring = Some(acquiring);
     }
     if changed {
         crate::settings::refresh(cx);

@@ -14,23 +14,10 @@ impl Power {
             .map(i64::from);
         Self {
             battery,
-            hot: false,
+            hot: nervi_platform::thermal::passive_cooling(),
         }
     }
     pub(crate) fn low_battery(self) -> bool {
         self.battery.is_some_and(|p| p <= LOW_BATTERY_PERCENT)
-    }
-}
-pub(crate) struct Assertion {
-    _request: keepawake::KeepAwake,
-}
-impl Assertion {
-    pub(crate) fn take() -> keepawake::Result<Self> {
-        let request = keepawake::Builder::default()
-            .idle(true)
-            .reason("Local agents are working")
-            .app_name("Nervi")
-            .create()?;
-        Ok(Self { _request: request })
     }
 }

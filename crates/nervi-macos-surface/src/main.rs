@@ -33,6 +33,8 @@ mod shortcut;
 mod snapshot;
 #[cfg(target_os = "macos")]
 mod terminal_tab;
+#[cfg(target_os = "macos")]
+mod tray_menu;
 fn main() {
     #[cfg(all(target_os = "macos", feature = "snapshot"))]
     if let Some(out) = std::env::var_os(snapshot::DIR) {

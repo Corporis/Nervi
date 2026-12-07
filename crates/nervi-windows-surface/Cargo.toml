@@ -30,7 +30,7 @@ tauri-winrt-notification = "0.8"
 opener = { version = "0.8", features = ["reveal"] }
 display-info = "0.5.10"
 global-hotkey = "0.11"
-keepawake = "0.6.1"
+nervi-platform = { path = "../nervi-platform" }
 windows = { version = "0.62", features = ["Globalization_DateTimeFormatting", "System_Power", "UI_Notifications", "UI_ViewManagement"] }
 clipboard-win = "5.4"
 tracing = "0.1"

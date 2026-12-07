@@ -13,8 +13,8 @@ repository.workspace = true
 # an inner `#[allow]` — that is the point of it. This crate's process probes
 # call the OS (Win32 `OpenProcess`/`GetExitCodeProcess`, macOS `proc_pidinfo`),
 # so it restates the workspace lints with `deny` instead and carries audited
-# `#[allow(unsafe_code)]`s in `src/pid/` only. The root manifest lists the one
-# other crate that does the same (`nervi-macos-surface`).
+# `#[allow(unsafe_code)]`s in the process and thermal probes. The root manifest lists the
+# other crates that call the OS directly.
 #
 # Restate any lint added to `[workspace.lints.rust]` here too.
 [lints.rust]
@@ -38,5 +38,6 @@ rustix = { version = "1", features = ["process"] }
 # `objc2-core-foundation` besides.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_System_Power",
     "Win32_System_Threading",
 ] }

@@ -36,6 +36,7 @@ mod snapshot;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]
+#[path = "../../nervi-macos-surface/src/tray_menu.rs"]
 mod tray_menu;
 
 fn main() {

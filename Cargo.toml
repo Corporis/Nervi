@@ -26,7 +26,7 @@ repository = "https://github.com/Corporis/Nervi"
 # the OS directly opt out of `[lints] workspace = true`, restate these lints
 # with `deny`, and allow `unsafe_code` only where they must:
 # - `crates/nervi-platform`: the process probes (Win32 `OpenProcess` /
-#   `GetExitCodeProcess`, macOS `proc_pidinfo`) in `src/pid/`.
+#   `GetExitCodeProcess`, macOS `proc_pidinfo`) in `src/pid/`, and the Windows cooling-mode query.
 # - `crates/nervi-macos-surface`: the notification delegate
 #   (`notifications/center.rs`), block observers (`observers.rs`), the
 #   settings write (`settings_blob.rs`), the login item (`login_item.rs`) and

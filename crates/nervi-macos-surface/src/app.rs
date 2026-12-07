@@ -25,12 +25,11 @@ use nervi_surface_core::{
 use objc2_app_kit::NSWorkspace;
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
 };
 
 use crate::actions;
 use crate::anchor::{initial_height, tray_anchor};
-use crate::keep_awake::{self, Pause};
+use crate::keep_awake;
 use crate::notifications;
 use crate::observers;
 use crate::panel::{
@@ -42,6 +41,7 @@ use crate::panel_icons::PanelIcons;
 use crate::preferences::Preferences;
 use crate::ribbon::{FRAME_INTERVAL, Ribbon};
 use crate::settings_watch;
+use crate::tray_menu::{SIZE as MENU_SIZE, TrayMenu};
 
 /// How long the welcome coach waits for the status item's place, and how
 /// often it looks.
@@ -51,11 +51,6 @@ const PLACED_POLL: Duration = Duration::from_millis(50);
 const LOG_COMPONENT: &str = "nervi-macos";
 /// The label this surface attaches under.
 const SURFACE_LABEL: &str = "macos";
-const QUIT_ID: &str = "quit";
-const SETTINGS_ID: &str = "settings";
-const SHOW_ID: &str = "show";
-const ABOUT_ID: &str = "about";
-
 /// How long after an appearance notification NSApp reports the new look.
 const APPEARANCE_SETTLE: Duration = Duration::from_millis(200);
 /// How often a ribbon that is not moving checks whether it should.
@@ -68,16 +63,12 @@ enum TrayCommand {
     Shortcut,
     Show,
     Settings,
-    About,
-    /// Pause keeping the Mac awake, or resume it.
-    Pause(Pause),
-    Quit,
+    Menu(Rect),
 }
 
 struct Surface {
     tray: TrayIcon,
-    /// The menu's first line: the tooltip's headline, not clickable.
-    status_item: MenuItem,
+    menu: Option<WindowHandle<TrayMenu>>,
     /// The hover text the menu bar item shows now.
     tooltip: String,
     snapshot: Arc<JobsSnapshot>,
@@ -203,11 +194,10 @@ fn install_surface(
     let snapshot = store.snapshot();
     let tooltip = tray_tooltip(&snapshot, None, now);
     let icon = ribbon.frame(now, style.0, style.1).icon()?;
-    let status_item = MenuItem::new(headline(&tooltip), false, None);
-    let tray = create_tray(commands, icon, &tooltip, &status_item)?;
+    let tray = create_tray(commands, icon, &tooltip)?;
     cx.set_global(Surface {
         tray,
-        status_item,
+        menu: None,
         tooltip,
         ribbon,
         ribbon_ticking: false,
@@ -235,11 +225,7 @@ fn follow_tray(cx: &mut App, receiver: async_channel::Receiver<TrayCommand>) {
                     show_panel(cx);
                 }
                 TrayCommand::Settings => show_settings(cx),
-                TrayCommand::About => {
-                    crate::settings::show_section(cx, crate::settings::Section::About);
-                }
-                TrayCommand::Pause(pause) => keep_awake::pause(cx, pause),
-                TrayCommand::Quit => cx.quit(),
+                TrayCommand::Menu(rect) => show_menu(cx, rect),
             });
         }
     })
@@ -378,57 +364,69 @@ pub(crate) fn panel_dismissed(cx: &mut App) {
     surface.panel = None;
 }
 
+fn show_menu(cx: &mut App, rect: Rect) {
+    if let Some(menu) = cx.global_mut::<Surface>().menu.take()
+        && menu
+            .update(cx, |_, window, _| window.remove_window())
+            .is_ok()
+    {
+        return;
+    }
+    let surface = cx.global::<Surface>();
+    let title = headline(&surface.tooltip);
+    let anchor = crate::anchor::popup_anchor(&surface.tray, Some(rect), MENU_SIZE.0, MENU_SIZE.1);
+    let (display_id, bounds) = match anchor {
+        Some((id, bounds)) => (Some(id), bounds),
+        None => (
+            None,
+            Bounds::centered(None, size(px(MENU_SIZE.0), px(MENU_SIZE.1)), cx),
+        ),
+    };
+    cx.activate(true);
+    let menu = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id,
+            titlebar: None,
+            kind: WindowKind::PopUp,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| TrayMenu::new(title, window, cx)),
+    );
+    match menu {
+        Ok(menu) => cx.global_mut::<Surface>().menu = Some(menu),
+        Err(error) => tracing::error!(%error,"cannot open the tray menu"),
+    }
+}
+
 fn create_tray(
     commands: async_channel::Sender<TrayCommand>,
     icon: Icon,
     tooltip: &str,
-    status_item: &MenuItem,
 ) -> Result<TrayIcon, Box<dyn Error>> {
-    let menu = Menu::new();
-    menu.append(status_item)?;
-    menu.append(&PredefinedMenuItem::separator())?;
-    menu.append(&MenuItem::with_id(SHOW_ID, "Show Panel", true, None))?;
-    let pauses = Submenu::new("Keep Awake", true);
-    for pause in Pause::ALL {
-        pauses.append(&MenuItem::with_id(pause.id(), pause.title(), true, None))?;
-    }
-    menu.append(&pauses)?;
-    menu.append(&MenuItem::with_id(SETTINGS_ID, "Settings…", true, None))?;
-    menu.append(&MenuItem::with_id(ABOUT_ID, "About Nervi", true, None))?;
-    menu.append(&PredefinedMenuItem::separator())?;
-    menu.append(&MenuItem::with_id(QUIT_ID, "Quit Nervi", true, None))?;
-
-    // A send fails only once the receiver is gone, while the app quits.
-    let clicks = commands.clone();
     TrayIconEvent::set_event_handler(Some(move |event| {
         if let TrayIconEvent::Click {
-            button: MouseButton::Left,
+            button,
             button_state: MouseButtonState::Up,
             rect,
             ..
         } = event
         {
-            let _ = clicks.try_send(TrayCommand::Toggle(rect));
+            let command = match button {
+                MouseButton::Left => TrayCommand::Toggle(rect),
+                MouseButton::Right => TrayCommand::Menu(rect),
+                _ => return,
+            };
+            let _ = commands.try_send(command);
         }
     }));
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        let command = match event.id().as_ref() {
-            QUIT_ID => TrayCommand::Quit,
-            SHOW_ID => TrayCommand::Show,
-            SETTINGS_ID => TrayCommand::Settings,
-            ABOUT_ID => TrayCommand::About,
-            id => match Pause::ALL.into_iter().find(|pause| pause.id() == id) {
-                Some(pause) => TrayCommand::Pause(pause),
-                None => return,
-            },
-        };
-        let _ = commands.try_send(command);
-    }));
-
     Ok(TrayIconBuilder::new()
         .with_icon(icon)
         .with_tooltip(tooltip)
-        .with_menu(Box::new(menu))
+        .with_menu_on_right_click(false)
         .with_menu_on_left_click(false)
         .build()?)
 }
@@ -473,8 +471,12 @@ fn update_tooltip(cx: &mut App) {
     }
     match surface.tray.set_tooltip(Some(&text)) {
         Ok(()) => {
-            surface.status_item.set_text(headline(&text));
+            let menu = surface.menu;
             surface.tooltip = text;
+            let title = headline(&surface.tooltip);
+            if let Some(menu) = menu {
+                let _ = menu.update(cx, |menu, _, cx| menu.update_headline(title, cx));
+            }
         }
         Err(error) => tracing::error!(%error, "cannot update the menu bar tooltip"),
     }

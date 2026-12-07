@@ -17,3 +17,6 @@ pub mod awake;
 pub mod logs;
 pub mod path;
 pub mod pid;
+
+#[cfg(windows)]
+pub mod thermal;

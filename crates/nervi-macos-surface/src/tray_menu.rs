@@ -1,9 +1,8 @@
+//! The menu shown by either desktop status item.
 use crate::{
     keep_awake::{self, Pause},
     panel::theme::Theme,
-    surface::Event,
 };
-use async_channel::Sender;
 use gpui::{Context, FocusHandle, KeyDownEvent, Role, Window, div, prelude::*, px};
 
 #[derive(Clone, Copy)]
@@ -29,6 +28,7 @@ impl Item {
         }
     }
 }
+pub(crate) const SIZE: (f32, f32) = (220., 197.);
 const MAIN: &[Item] = &[
     Item::Show,
     Item::KeepAwake,
@@ -38,19 +38,13 @@ const MAIN: &[Item] = &[
 ];
 pub(crate) struct TrayMenu {
     headline: String,
-    commands: Sender<Event>,
     focus: FocusHandle,
     submenu: bool,
     selected: usize,
 }
 
 impl TrayMenu {
-    pub(crate) fn new(
-        headline: String,
-        commands: Sender<Event>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(crate) fn new(headline: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         cx.observe_window_activation(window, |_, window, _| {
@@ -61,7 +55,6 @@ impl TrayMenu {
         .detach();
         Self {
             headline,
-            commands,
             focus,
             submenu: false,
             selected: 0,
@@ -77,25 +70,28 @@ impl TrayMenu {
         }
     }
     fn choose(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
-        let command = match item {
-            Item::KeepAwake | Item::Back => {
-                self.submenu = matches!(item, Item::KeepAwake);
-                self.selected = 1;
-                cx.notify();
-                return;
-            }
-            Item::Pause(pause) => {
-                window.remove_window();
-                cx.defer(move |cx| keep_awake::pause(cx, pause));
-                return;
-            }
-            Item::Show => Event::Show,
-            Item::About => Event::About,
-            Item::Quit => Event::Quit,
-            Item::Settings => Event::Settings,
-        };
+        if matches!(item, Item::KeepAwake | Item::Back) {
+            self.submenu = matches!(item, Item::KeepAwake);
+            self.selected = 1;
+            cx.notify();
+            return;
+        }
         window.remove_window();
-        let _ = self.commands.try_send(command);
+        cx.defer(move |cx| match item {
+            Item::Show => {
+                cx.activate(true);
+                crate::app::show_panel(cx);
+            }
+            Item::Settings => crate::app::show_settings(cx),
+            Item::About => crate::settings::show_section(cx, crate::settings::Section::About),
+            Item::Quit => cx.quit(),
+            Item::Pause(pause) => keep_awake::pause(cx, pause),
+            Item::KeepAwake | Item::Back => {}
+        });
+    }
+    pub(crate) fn update_headline(&mut self, title: String, cx: &mut Context<Self>) {
+        self.headline = title;
+        cx.notify();
     }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let items = self.items();
@@ -159,5 +155,27 @@ impl Render for TrayMenu {
                     .when(matches!(item, Item::KeepAwake), |d| d.child("›"))
                     .on_click(cx.listener(move |this, _, window, cx| this.choose(item, window, cx)))
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[gpui::test]
+    fn submenu_and_escape_follow_the_focused_item(cx: &mut gpui::TestAppContext) {
+        let (menu, cx) = cx.add_window_view(|window, cx| TrayMenu::new("Ready".into(), window, cx));
+        cx.simulate_keystrokes("down right");
+        cx.update(|_, cx| {
+            let menu = menu.read(cx);
+            assert!(menu.submenu);
+            assert_eq!(menu.items()[menu.selected].title(), Pause::HalfHour.title());
+        });
+        cx.simulate_keystrokes("down escape");
+        cx.update(|_, cx| {
+            let menu = menu.read(cx);
+            assert!(!menu.submenu);
+            assert_eq!(menu.items()[menu.selected].title(), "Keep Awake");
+        });
+        cx.simulate_keystrokes("escape");
     }
 }

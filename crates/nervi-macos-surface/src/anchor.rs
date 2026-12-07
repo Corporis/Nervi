@@ -39,6 +39,15 @@ pub(crate) fn tray_anchor(
     height: f32,
     prefs: Preferences,
 ) -> Option<(DisplayId, Bounds<Pixels>)> {
+    popup_anchor(tray, clicked, prefs.panel_width, height)
+}
+
+pub(crate) fn popup_anchor(
+    tray: &TrayIcon,
+    clicked: Option<Rect>,
+    width: f32,
+    height: f32,
+) -> Option<(DisplayId, Bounds<Pixels>)> {
     let marker = MainThreadMarker::new()?;
     // The primary display comes first.
     let screens: Vec<_> = NSScreen::screens(marker)
@@ -64,7 +73,7 @@ pub(crate) fn tray_anchor(
         })?;
     Some((
         DisplayId::new(screen.id),
-        panel_bounds(item, screen, height, prefs),
+        panel_bounds(item, screen, height, width),
     ))
 }
 
@@ -113,9 +122,9 @@ fn clicked_item(rect: Rect, screens: &[Screen]) -> Option<(Screen, NSRect)> {
     })
 }
 
-fn panel_bounds(item: NSRect, screen: Screen, height: f32, prefs: Preferences) -> Bounds<Pixels> {
+fn panel_bounds(item: NSRect, screen: Screen, height: f32, width: f32) -> Bounds<Pixels> {
     let visible = screen.visible;
-    let width = f64::from(prefs.panel_width).min(visible.size.width);
+    let width = f64::from(width).min(visible.size.width);
     let height = f64::from(height).min(visible.size.height);
     let left = (item.origin.x + (item.size.width - width) / 2.).clamp(
         visible.origin.x,
@@ -194,7 +203,7 @@ mod tests {
         assert_eq!(screen.id, 2);
         assert_eq!(item, rect(3000., 1056., 40, 24));
         let prefs = Preferences::default();
-        let bounds = panel_bounds(item, screen, initial_height(prefs, None), prefs);
+        let bounds = panel_bounds(item, screen, initial_height(prefs, None), prefs.panel_width);
         // Centered under the item, in the external display's own coordinates.
         assert_eq!(bounds.origin.x, px(3020. - 230. - 1512.));
         assert_eq!(bounds.origin.y, px(1080. - 1051.));

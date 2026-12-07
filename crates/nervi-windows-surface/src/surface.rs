@@ -32,9 +32,7 @@ pub(crate) enum Event {
     Open(String),
     Reveal { id: String, show: bool },
     Settings,
-    Quit,
     Menu,
-    About,
     RibbonFrame,
     Tooltip,
 }
@@ -156,12 +154,11 @@ impl Surface {
         {
             return;
         }
-        let options = self.popup_options((220., 197.), cx);
-        let commands = self.commands.clone();
+        let options = self.popup_options(crate::tray_menu::SIZE, cx);
         let title = headline(&self.tooltip);
         self.menu = cx
             .open_window(options, move |window, cx| {
-                cx.new(|cx| TrayMenu::new(title, commands, window, cx))
+                cx.new(|cx| TrayMenu::new(title, window, cx))
             })
             .ok();
     }
@@ -197,13 +194,16 @@ impl Surface {
         }
     }
 
-    fn update_tooltip(&mut self, cx: &App) {
+    fn update_tooltip(&mut self, cx: &mut App) {
         let text = tray_tooltip(
             &self.store.snapshot(),
             cx.global::<OfflineSince>().0,
             Instant::now(),
         );
         if text != self.tooltip && self.tray.set_tooltip(Some(&text)).is_ok() {
+            if let Some(menu) = self.menu {
+                let _ = menu.update(cx, |menu, _, cx| menu.update_headline(headline(&text), cx));
+            }
             self.tooltip = text;
         }
     }
@@ -381,15 +381,11 @@ pub fn run() {
                 while let Ok(event) = events.recv().await {
                     cx.update(|cx| match event {
                         Event::Menu => surface.show_menu(cx),
-                        Event::About => {
-                            crate::settings::show_section(cx, crate::settings::Section::About)
-                        }
                         Event::RibbonFrame => {
                             surface.frame = None;
                             surface.paint_ribbon(cx, false);
                         }
                         Event::Tooltip => surface.update_tooltip(cx),
-                        Event::Quit => cx.quit(),
                         Event::Settings => crate::app::open_settings(cx),
                         Event::Show => surface.show(false, cx),
                         Event::Toggle if app::can_toggle(cx) => surface.show(true, cx),
