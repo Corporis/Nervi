@@ -1,0 +1,27 @@
+name: Capture Nervi from source
+on:
+  push:
+    branches: [capture/native-nervi]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile app and capture native views
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD
+          ./scripts/nervi.sh --snapshot "$RUNNER_TEMP/nervi-captures"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nervi-native-captures
+          path: ${{ runner.temp }}/nervi-captures/
+          if-no-files-found: error
+          retention-days: 7
