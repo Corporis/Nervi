@@ -25,9 +25,7 @@ use crate::sse::Broadcaster;
 
 use super::{guard, routes};
 
-/// Frames one connection may be behind before it blocks its relay. Small: a
-/// surface that cannot keep up with two frames is better resynchronised than
-/// caught up.
+/// Frames one connection may be behind before it blocks its relay.
 const CONNECTION_BACKLOG: usize = 4;
 
 /// What `GET /v1/stream` needs: frames to send, and the presence count a live
@@ -122,9 +120,13 @@ async fn relay(
             received = updates.recv() => match received {
                 Ok(frame) => frame,
                 // Too far behind to catch up. `jobs` is authoritative, so one
-                // fresh full frame restores this surface completely; all it
-                // misses are the `departed` hints from the frames it skipped.
-                Err(RecvError::Lagged(_)) => frames.resync(),
+                // fresh full frame restores this surface. Join again to skip
+                // buffered frames older than the snapshot.
+                Err(RecvError::Lagged(_)) => {
+                    let (fresh_updates, snapshot) = frames.join();
+                    updates = fresh_updates;
+                    snapshot
+                }
                 Err(RecvError::Closed) => return,
             },
         };
@@ -184,4 +186,69 @@ fn local_frame(frame: Arc<str>, local_only: bool, connection: u64) -> Arc<str> {
     value["notifications"] = serde_json::json!([]);
     value["departed"] = serde_json::json!([]);
     Arc::from(value.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::SystemClock;
+    use crate::sse::ChangeSignal;
+    use crate::state::{JobStore, SignalProbe};
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    #[tokio::test(start_paused = true)]
+    async fn lagged_relay_resumes_after_the_resync_snapshot() {
+        let store = JobStore::new(Arc::new(SystemClock), "test".into(), Arc::new(SignalProbe));
+        let changes = ChangeSignal::new();
+        let roster = SurfaceRoster::new(changes.clone());
+        let _windows = roster.subscribe("windows");
+        let frames = Arc::new(Broadcaster::new(
+            Arc::new(Mutex::new(store)),
+            changes.clone(),
+            Broadcaster::WINDOW,
+            roster.clone(),
+        ));
+        let (updates, _) = frames.join();
+        let (mut observer, _) = frames.join();
+        let pump = tokio::spawn(Arc::clone(&frames).pump());
+
+        // Fill more than the broadcast backlog while only the observer reads.
+        for _ in 0..32 {
+            changes.raise();
+            tokio::time::timeout(Duration::from_secs(2), observer.recv())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        changes.raise();
+        let latest = tokio::time::timeout(Duration::from_secs(2), observer.recv())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let (outgoing, mut incoming) = mpsc::channel(CONNECTION_BACKLOG);
+        let connection = tokio::spawn(relay(frames, updates, outgoing, false, 0));
+        assert_eq!(
+            next_frame(&mut incoming).await,
+            local_frame(latest, false, 0)
+        );
+
+        changes.raise();
+        let next = tokio::time::timeout(Duration::from_secs(2), observer.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(next_frame(&mut incoming).await, local_frame(next, false, 0));
+        drop(incoming);
+        connection.await.unwrap();
+        pump.abort();
+    }
+
+    async fn next_frame(incoming: &mut mpsc::Receiver<Arc<str>>) -> Arc<str> {
+        tokio::time::timeout(Duration::from_secs(2), incoming.recv())
+            .await
+            .expect("relay timed out")
+            .expect("relay closed")
+    }
 }

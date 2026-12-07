@@ -5,7 +5,6 @@ A CI job (`.github/workflows/ci.yml`) is setup, then `scripts/check.py --job
 pre-commit hook runs the job this host can (`macos` on a Mac).
 """
 import argparse
-import fcntl
 from pathlib import Path
 import subprocess
 import sys
@@ -40,8 +39,15 @@ def macos() -> None:
     run("node", "--test", "testing/cordis/model.test.cjs")
 
 
-JOBS = {"macos": macos}
-HOST_JOBS = {"darwin": ("macos",)}
+def windows() -> None:
+    run(sys.executable, "scripts/test_check.py")
+    run(sys.executable, "-m", "unittest", "discover", "-s", "testing/plugin")
+    run("node", "--test", "plugins/nervi/hooks/nervi.test.js")
+    run("powershell", "-NoProfile", "-File", "scripts/nervi.ps1", "-Test", "-Build", "-VerifyLoop")
+
+
+JOBS = {"macos": macos, "windows": windows}
+HOST_JOBS = {"darwin": ("macos",), "win32": ("windows",)}
 
 
 def one_at_a_time():
@@ -51,8 +57,15 @@ def one_at_a_time():
     path.parent.mkdir(exist_ok=True)
     lock = open(path, "a+")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if sys.platform == "win32":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
+        lock.close()
         return None
     return lock
 

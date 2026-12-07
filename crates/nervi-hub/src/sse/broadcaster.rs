@@ -105,8 +105,8 @@ impl Broadcaster {
         }
     }
 
-    /// Join the stream: the receiver first, then the frame that goes in front
-    /// of it.
+    /// Join or resynchronise a stream: the receiver first, then the frame
+    /// that goes in front of it.
     ///
     /// Both are taken under one lock, and [`publish`](Self::publish) sends under
     /// that same lock, so no frame rendered *before* this one can arrive
@@ -115,12 +115,6 @@ impl Broadcaster {
         let store = self.store();
         let receiver = self.frames.subscribe();
         (receiver, Arc::from(Frame::connect(&store).render()))
-    }
-
-    /// The authoritative set, taking nothing from the departed buffer — what a
-    /// subscriber that fell too far behind is resynchronised with.
-    pub fn resync(&self) -> Arc<str> {
-        Arc::from(Frame::connect(&self.store()).render())
     }
 
     /// Coalesce changes into frames until the runtime drops this task.

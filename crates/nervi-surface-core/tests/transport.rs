@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use time::macros::datetime;
 use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
 use tower::ServiceExt;
 
 /// Never reaps: these tests are about the wire, not the reaper.
@@ -133,6 +135,49 @@ async fn the_event_stream_delivers_a_decodable_frame() {
     let frame = Frame::decode(&frame).expect("the payload is a frame");
     assert_eq!(frame.jobs.len(), 1);
     assert_eq!(frame.jobs[0].name, "nervi");
+}
+
+/// Several snapshots in a row, so the parser is driven across more than one
+/// event and more than one chunk.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stream_keeps_delivering_as_jobs_change() {
+    let hub_runtime = runtime();
+    let address = serve(&hub_runtime).await;
+
+    let base = format!("http://{address}");
+    let (send, mut received) = mpsc::channel(1);
+    // A native thread lets the test runtime close the server on timeout even
+    // if the blocking client is still waiting for the next event.
+    let handle = std::thread::spawn(move || {
+        let hub = Hub::at(base);
+        let mut events = hub.open("/v1/stream?surface=test").expect("stream opens");
+        for _ in 0..3 {
+            let payload = events
+                .next_payload()
+                .expect("stream stays alive")
+                .expect("stream yields a frame");
+            let frame = Frame::decode(&payload).expect("payload is a frame");
+            if send.blocking_send(frame).is_err() {
+                return;
+            }
+        }
+    });
+
+    assert!(read_frame(&mut received).await.jobs.is_empty());
+    for (name, count) in [("first", 1), ("second", 2)] {
+        post(&hub_runtime, "/v1/snapshot", snapshot(name)).await;
+        let frame = read_frame(&mut received).await;
+        assert_eq!(frame.jobs.len(), count);
+        assert!(frame.jobs.iter().any(|job| job.name == name));
+    }
+    handle.join().expect("stream reader completes");
+}
+
+async fn read_frame(received: &mut mpsc::Receiver<Frame>) -> Frame {
+    timeout(std::time::Duration::from_secs(5), received.recv())
+        .await
+        .expect("frame timed out")
+        .expect("stream reader closed")
 }
 
 /// Nothing listening is a different state from a connection that broke: one

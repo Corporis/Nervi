@@ -20,7 +20,7 @@ class AdapterTests(unittest.TestCase):
             if pid == '20':
                 return '1 ttys003\n'
             raise OSError()
-        with patch.object(hook, 'agent_pid', return_value=123), patch.object(hook.os, 'getpid', return_value=10), patch.object(hook.subprocess, 'check_output', side_effect=ps), patch.object(hook.socket, 'gethostname', return_value='Studio'):
+        with patch.object(hook.sys, 'platform', 'darwin'), patch.object(hook, 'agent_pid', return_value=123), patch.object(hook.os, 'getpid', return_value=10), patch.object(hook.subprocess, 'check_output', side_effect=ps), patch.object(hook.socket, 'gethostname', return_value='Studio'):
             event = hook.enrich({'session_id':'a'})
             self.assertEqual(event['terminalHost'], 'studio')
             self.assertEqual(event['terminalName'], '/dev/ttys003')
