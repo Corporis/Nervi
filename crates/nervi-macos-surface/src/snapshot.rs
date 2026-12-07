@@ -178,9 +178,19 @@ fn panels(cx: &mut HeadlessAppContext, out: &Path, all: &Arc<JobsSnapshot>) {
         jobs,
         expanded,
         first_run,
-    } in states.into_iter().chain(paired.iter().zip(&names).map(|((_, jobs), name)| {
-        PanelState { name, dark: true, jobs, expanded: None, first_run: false }
-    }))
+    } in
+        states.into_iter().chain(
+            paired
+                .iter()
+                .zip(&names)
+                .map(|((_, jobs), name)| PanelState {
+                    name,
+                    dark: true,
+                    jobs,
+                    expanded: None,
+                    first_run: false,
+                }),
+        )
     {
         cx.update(|cx| {
             cx.set_global(Appearance(dark));
