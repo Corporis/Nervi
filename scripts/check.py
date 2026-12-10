@@ -29,6 +29,7 @@ def macos() -> None:
     # target never compiles; checking it costs no Windows machine.
     run("cargo", "check", *PORTABLE, "--all-targets", "--all-features", "--target", "x86_64-pc-windows-msvc")
     run(sys.executable, "testing/plugin/test_nervi_hook.py")
+    run(sys.executable, "plugins/molq/test_report.py")
     run(sys.executable, "testing/plugin/test_hook_slots.py")
     run("node", "--test", "plugins/nervi/hooks/nervi.test.js")
     run(sys.executable, "scripts/check-plugin.py")
