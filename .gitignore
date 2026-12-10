@@ -19,3 +19,6 @@
 # MCP browser artifacts (screenshots, traces)
 .playwright-mcp/
 **/.playwright-mcp/
+
+# Xcode per-user windows and schemes
+xcuserdata/
