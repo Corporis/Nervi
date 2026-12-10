@@ -64,3 +64,9 @@ fixtures/ · scripts/ · assets/
 ## License
 
 [MIT](./LICENSE) — use it, fork it, ship your own surface against the protocol.
+
+## macOS TestFlight builds
+
+Open `apple/Nervi.xcodeproj` and archive the shared Nervi scheme. The Xcode target packages the menu-bar app and the hub together. The sandboxed build supports idle-sleep prevention while the lid is open. The standalone DMG also includes the privileged helper for closed-lid operation.
+
+Edit `apple/project.yml` to change the project, then run `xcodegen generate --spec apple/project.yml` and commit the generated project. The Xcode Cloud workflow archives pushes to `master`. TestFlight distribution is manual.

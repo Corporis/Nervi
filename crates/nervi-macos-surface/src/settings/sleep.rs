@@ -104,11 +104,14 @@ fn lid_closed(
     cx: &mut Context<SettingsWindow>,
 ) -> Group {
     let helper = login_item::status(lid::HELPER);
+    if helper == LoginItem::Unavailable {
+        return group;
+    }
     let mut group = group.row(toggle(
         "lid-closed",
         "Keep Awake with the Lid Closed",
         prefs.keep_awake_lid_closed,
-        helper != LoginItem::Unavailable,
+        true,
         theme,
         cx,
         |this, on, cx| {
@@ -119,9 +122,6 @@ fn lid_closed(
             SettingsWindow::write(cx, [("keepAwakeLidClosed", json!(on))]);
         },
     ));
-    if helper == LoginItem::Unavailable {
-        return group.note("Only Nervi.app, installed, can keep a closed lid awake.");
-    }
     if !prefs.keep_awake_lid_closed {
         return group.note("Closing the lid sleeps the computer.");
     }

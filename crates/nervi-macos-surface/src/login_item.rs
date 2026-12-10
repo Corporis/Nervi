@@ -63,7 +63,7 @@ impl Item {
 
 /// The current state.
 pub(crate) fn status(item: Item) -> LoginItem {
-    if !bundled() {
+    if !bundled(item) {
         return LoginItem::Unavailable;
     }
     // SAFETY: `status` only reads the service's registration.
@@ -73,7 +73,7 @@ pub(crate) fn status(item: Item) -> LoginItem {
 
 /// Ask macOS to register the item, or to stop; the error is macOS's own.
 pub(crate) fn set(item: Item, on: bool) -> Result<(), String> {
-    if !bundled() {
+    if !bundled(item) {
         return Err("This needs Nervi.app on macOS 13 or later.".into());
     }
     let service = item.service();
@@ -98,11 +98,17 @@ pub(crate) fn open_login_items() {
 /// Only an app bundle can be a login item (`cargo run` has no bundle id),
 /// and only on a macOS with `SMAppService` (13 or later): asking for a class
 /// that is not there would abort.
-fn bundled() -> bool {
+fn bundled(item: Item) -> bool {
+    let bundle = objc2_foundation::NSBundle::mainBundle();
     objc2::runtime::AnyClass::get(c"SMAppService").is_some()
-        && objc2_foundation::NSBundle::mainBundle()
-            .bundleIdentifier()
-            .is_some()
+        && bundle.bundleIdentifier().is_some()
+        && match item {
+            Item::App => true,
+            Item::Daemon(plist) => std::path::Path::new(&bundle.bundlePath().to_string())
+                .join("Contents/Library/LaunchDaemons")
+                .join(plist)
+                .is_file(),
+        }
 }
 
 #[cfg(test)]

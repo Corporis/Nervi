@@ -1,7 +1,12 @@
 //! The single-surface lock, against real sockets.
 
 use nervi_windows_surface::platform::instance::{Claim, LOCK_PORT, activate, claim};
-use std::{io::ErrorKind, net::Ipv4Addr};
+use std::{
+    io::ErrorKind,
+    net::Ipv4Addr,
+    thread,
+    time::{Duration, Instant},
+};
 
 #[test]
 fn the_owner_receives_activation_and_releases_the_loopback_lock_on_exit() {
@@ -17,7 +22,16 @@ fn the_owner_receives_activation_and_releases_the_loopback_lock_on_exit() {
     assert!(matches!(second, Claim::Yield));
     assert!(!second.may_stream());
     activate(address.port()).unwrap();
-    listener.accept().expect("one panel activation");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match listener.accept() {
+            Ok(_) => break,
+            Err(error) if error.kind() == ErrorKind::WouldBlock && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("expected one panel activation: {error}"),
+        }
+    }
     assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
 
     drop(listener);

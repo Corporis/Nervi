@@ -1,0 +1,40 @@
+name: Nervi
+options:
+  deploymentTarget:
+    macOS: '14.0'
+targets:
+  Nervi:
+    type: application
+    platform: macOS
+    sources:
+      - ../crates/nervi-macos-surface/assets/Assets.xcassets
+      - ../crates/nervi-macos-surface/assets/AppIcon.icon
+      - PrivacyInfo.xcprivacy
+    settings:
+      DEVELOPMENT_TEAM: 4DUZQ8DF4R
+      CODE_SIGN_STYLE: Automatic
+      PRODUCT_BUNDLE_IDENTIFIER: app.nervi.Nervi
+      PRODUCT_NAME: Nervi
+      ARCHS: arm64
+      MARKETING_VERSION: 0.1.0
+      CURRENT_PROJECT_VERSION: 1
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_FILE: ../crates/nervi-macos-surface/Info.plist
+      CODE_SIGN_ENTITLEMENTS: Nervi.entitlements
+      ENABLE_USER_SCRIPT_SANDBOXING: NO
+      ENABLE_APP_SANDBOX: YES
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    preBuildScripts:
+      - name: Build Nervi and its hub
+        script: '"$SRCROOT/build.sh"'
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/nervi-hub
+schemes:
+  Nervi:
+    build:
+      targets:
+        Nervi: all
+    archive:
+      config: Release
