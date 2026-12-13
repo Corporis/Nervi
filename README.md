@@ -14,6 +14,10 @@ Every agent, build, and long job reports through one open protocol into a single
 
 On macOS, opening Nervi again shows the existing menu-bar panel. Opening `nervi://settings` brings up Settings in the same instance.
 
+Click the menu-bar ribbon to see each job’s name, activity, status and elapsed time. The footer shows the grouping and the running and attention counts. Click a row to open the job or its arrow to show details. Choose visible fields in **Settings → General → Panel Columns**.
+
+**Settings → Appearance** previews the current ribbon colors and size without animation. Adjust length and thickness under **Ribbon Size** and animation under **Motion**. The preview follows the latest snapshot, including the last known jobs when the hub is offline.
+
 Open **Settings → Appearance → Status Colors** and click a status to open the system color picker. Choose a custom color or one of the preset swatches. **Default** restores that status, and **Restore Defaults** restores the whole palette.
 
 ## Documentation

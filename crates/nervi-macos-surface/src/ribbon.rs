@@ -308,6 +308,36 @@ pub(crate) struct RibbonFrame {
 }
 
 impl RibbonFrame {
+    /// The static Settings sample uses the same weighted stops and dimensions
+    /// as the tray, without keeping an animation timer or image cache alive.
+    pub(crate) fn preview(self) -> impl gpui::IntoElement {
+        use gpui::{ParentElement, Styled, div, linear_color_stop, linear_gradient, px, rgb};
+        let width = self.width - 4.;
+        let stop = |color: Rgb, at| {
+            linear_color_stop(rgb(u32::from_be_bytes([0, color.r, color.g, color.b])), at)
+        };
+        let mut strip = div()
+            .flex()
+            .w(px(width))
+            .h(px(self.height))
+            .opacity(self.opacity);
+        for pair in self.stops.windows(2) {
+            let [(left, start), (right, end)] = [pair[0], pair[1]];
+            let mut segment = div()
+                .w(px((right - left) * width))
+                .h_full()
+                .bg(linear_gradient(90., stop(start, 0.), stop(end, 1.)));
+            if left == 0. {
+                segment = segment.rounded_l_full();
+            }
+            if right == 1. {
+                segment = segment.rounded_r_full();
+            }
+            strip = strip.child(segment);
+        }
+        strip
+    }
+
     #[cfg(windows)]
     pub(crate) fn icon(&self) -> Result<Icon, BadIcon> {
         // Explorer provides a square slot. Keep the ribbon thickness and scale its length to the available width.

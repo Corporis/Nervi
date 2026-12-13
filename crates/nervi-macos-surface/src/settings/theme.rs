@@ -7,7 +7,7 @@ use crate::panel::theme::{opaque_required, system_accent, window_dark, with_alph
 
 /// How much of the window's ground lies over the sidebar's material, so the
 /// desktop shows only faintly and both columns read as one window.
-const SIDEBAR_TINT: [f32; 2] = [0.7, 0.78];
+const SIDEBAR_TINT: [f32; 2] = [0.91, 0.88];
 
 #[derive(Clone, Copy)]
 pub(crate) struct Theme {
@@ -43,26 +43,26 @@ impl Theme {
         let ink = |alpha: f32| with_alpha(if dark { 0xffffff } else { 0x000000 }, alpha);
         let pick =
             |light: u32, dark_value: u32| with_alpha(if dark { dark_value } else { light }, 1.);
-        let ground = if dark { 0x1e1e1e } else { 0xf2f2f7 };
+        let ground = if dark { 0x191e27 } else { 0xf7f8fa };
         Self {
             window: with_alpha(ground, 1.),
             sidebar: with_alpha(
-                ground,
+                if dark { 0x121720 } else { 0xe9edf3 },
                 if opaque {
                     1.
                 } else {
                     SIDEBAR_TINT[usize::from(dark)]
                 },
             ),
-            card: pick(0xffffff, 0x282828),
-            separator: pick(0xdcdcde, 0x3a3a3a),
+            card: pick(0xffffff, 0x232a36),
+            separator: pick(0xe0e5ec, 0x374151),
             text: ink(if dark { 0.88 } else { 0.85 }),
-            secondary: ink(if dark { 0.55 } else { 0.5 }),
+            secondary: ink(if dark { 0.68 } else { 0.62 }),
             tertiary: ink(if dark { 0.3 } else { 0.26 }),
-            control: pick(0xe7e7e9, 0x3a3a3a),
-            pressed: pick(0xd1d1d6, 0x4a4a4a),
+            control: pick(0xeef1f5, 0x394251),
+            pressed: pick(0xcbd3df, 0x505c6e),
             selection: ink(if dark { 0.12 } else { 0.08 }),
-            menu: pick(0xffffff, 0x323232),
+            menu: pick(0xffffff, 0x232a36),
             accent: system_accent(dark),
             danger: pick(0xff3b30, 0xff453a),
             warning: pick(0xff9500, 0xff9f0a),

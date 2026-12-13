@@ -11,10 +11,14 @@ use serde_json::{Value, json};
 
 use super::{
     SettingsWindow,
-    controls::{Group, Tone, button, detail, dot, line, picker, stepper, toggle, value},
+    controls::{Group, Tone, button, dot, line, picker, stepper, toggle, value},
     stored::Stored,
     theme::Theme,
 };
+
+/// The menu bar the Appearance preview stands in for, in each scheme.
+const MENU_BAR_DARK: u32 = 0x202c40;
+const MENU_BAR_LIGHT: u32 = 0xe9edf3;
 use crate::login_item::{Item, LoginItem};
 use crate::panel::row::status_color;
 use crate::preferences::{GroupMode, MemberVisibility, PANEL_COLUMNS, Preferences, RibbonMotion};
@@ -47,12 +51,11 @@ const SWATCHES: [(u32, &str); 13] = [
 pub(super) fn general(
     view: &SettingsWindow,
     prefs: Preferences,
-    reduce_motion: bool,
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
 ) -> Vec<Group> {
     vec![
-        menu_bar(view, prefs, reduce_motion, theme, cx),
+        menu_bar(view, prefs, theme, cx),
         super::sleep::sleep(view, prefs, theme, cx),
         status_panel(view, prefs, theme, cx),
         columns(prefs, theme, cx),
@@ -65,7 +68,6 @@ pub(super) fn general(
 fn menu_bar(
     view: &SettingsWindow,
     prefs: Preferences,
-    reduce_motion: bool,
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
 ) -> Group {
@@ -96,51 +98,7 @@ fn menu_bar(
             |_, on, cx| {
                 SettingsWindow::write(cx, [("hideWhenIdle", json!(on))]);
             },
-        ))
-        .row(toggle(
-            "animate",
-            "Animate Status Changes",
-            prefs.animations_enabled,
-            true,
-            theme,
-            cx,
-            |_, on, cx| SettingsWindow::write(cx, [("animationsEnabled", json!(on))]),
         ));
-    if prefs.animations_enabled {
-        let selected = RibbonMotion::ALL
-            .iter()
-            .position(|motion| *motion == prefs.ribbon_motion_style)
-            .unwrap_or_default();
-        group = group.row(picker(
-            view,
-            "motion",
-            "Ribbon Motion",
-            RibbonMotion::ALL
-                .iter()
-                .map(|motion| motion.title().into())
-                .collect(),
-            selected,
-            theme,
-            cx,
-            |_, index, cx| {
-                SettingsWindow::write(
-                    cx,
-                    [("ribbonMotionStyle", json!(RibbonMotion::ALL[index].key()))],
-                );
-            },
-        ));
-    }
-    if reduce_motion {
-        group = group.row(toggle(
-            "respect-reduce-motion",
-            "Follow Reduce Motion",
-            prefs.respect_system_reduce_motion,
-            true,
-            theme,
-            cx,
-            |_, on, cx| SettingsWindow::write(cx, [("respectSystemReduceMotion", json!(on))]),
-        ));
-    }
     group = group.row(toggle(
         "roots-only",
         "Color Only by Top-Level Jobs",
@@ -150,12 +108,6 @@ fn menu_bar(
         cx,
         |_, on, cx| SettingsWindow::write(cx, [("ribbonRootsOnly", json!(on))]),
     ));
-    if prefs.animations_enabled {
-        group = group.note(prefs.ribbon_motion_style.help());
-    }
-    if reduce_motion && prefs.respect_system_reduce_motion {
-        group = group.note("Reduce Motion is on in System Settings, so the ribbon stays still.");
-    }
     group = match login {
         LoginItem::NeedsApproval => group
             .tone_note(
@@ -321,7 +273,7 @@ fn columns(prefs: Preferences, theme: Theme, cx: &mut Context<SettingsWindow>) -
         .collect();
     Group::new("Panel Columns")
         .rows(rows)
-        .note("Columns keep fixed widths so rows line up. Point at a cell to read all of it.")
+        .note("Name and activity share two lines. Point at a field to read the full text.")
 }
 
 pub(super) fn appearance(
@@ -329,12 +281,104 @@ pub(super) fn appearance(
     prefs: Preferences,
     stored: &Stored,
     dark: bool,
+    reduce_motion: bool,
     theme: Theme,
     cx: &mut Context<SettingsWindow>,
 ) -> Vec<Group> {
+    let snapshot = crate::app::snapshot(cx);
+    let now = std::time::Instant::now();
+    let mut ribbon = crate::ribbon::Ribbon::new(now, prefs);
+    ribbon.replace(&snapshot, now, false);
+    let total = snapshot.summary.total;
+    let caption = match (snapshot.offline, total, prefs.hide_when_idle) {
+        (true, _, _) => "Offline".to_owned(),
+        (_, 0, true) => "Hidden when idle".to_owned(),
+        (_, 0, _) => "Idle".to_owned(),
+        (_, 1, _) => "1 job".to_owned(),
+        _ => format!("{total} jobs"),
+    };
+    let preview = line()
+        .h(px(66.))
+        .px(px(16.))
+        .rounded(px(11.))
+        .bg(gpui::rgb(if dark { MENU_BAR_DARK } else { MENU_BAR_LIGHT }))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_color(theme.text)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Menu bar preview"),
+                )
+                .child(
+                    div()
+                        .text_color(theme.secondary)
+                        .text_size(px(12.))
+                        .child(caption),
+                ),
+        )
+        .when(total > 0 || !prefs.hide_when_idle, |card| {
+            card.child(ribbon.frame(now, dark, false).preview())
+        });
+    let mut group = Group::new("Motion").row(toggle(
+        "animate",
+        "Animate Status Changes",
+        prefs.animations_enabled,
+        true,
+        theme,
+        cx,
+        |_, on, cx| SettingsWindow::write(cx, [("animationsEnabled", json!(on))]),
+    ));
+    if prefs.animations_enabled {
+        let selected = RibbonMotion::ALL
+            .iter()
+            .position(|motion| *motion == prefs.ribbon_motion_style)
+            .unwrap_or_default();
+        group = group.row(picker(
+            view,
+            "motion",
+            "Ribbon Motion",
+            RibbonMotion::ALL
+                .iter()
+                .map(|motion| motion.title().into())
+                .collect(),
+            selected,
+            theme,
+            cx,
+            |_, index, cx| {
+                SettingsWindow::write(
+                    cx,
+                    [("ribbonMotionStyle", json!(RibbonMotion::ALL[index].key()))],
+                );
+            },
+        ));
+    }
+    if reduce_motion {
+        group = group.row(toggle(
+            "respect-reduce-motion",
+            "Follow Reduce Motion",
+            prefs.respect_system_reduce_motion,
+            true,
+            theme,
+            cx,
+            |_, on, cx| SettingsWindow::write(cx, [("respectSystemReduceMotion", json!(on))]),
+        ));
+    }
+    if prefs.animations_enabled {
+        group = group.note(prefs.ribbon_motion_style.help());
+    }
+    if reduce_motion && prefs.respect_system_reduce_motion {
+        group = group.note("Reduce Motion is on in System Settings, so the ribbon stays still.");
+    }
     vec![
+        Group::default().row(preview.into_any_element()),
         ribbon_size(prefs, theme, cx),
         status_colors(view, prefs, stored, dark, theme, cx),
+        group,
     ]
 }
 
@@ -435,23 +479,35 @@ fn status_colors(
             let base = prefs.status_colors.color(class);
             let open = view.color == Some(class);
             let key = class.label();
-            let row = detail(
-                capitalized(class.title()),
-                hint(class),
-                [dot(color, 16.).into_any_element()],
-                theme,
-            )
-            .id(ElementId::Name(format!("color-{key}").into()))
-            .debug_selector(move || format!("color-{key}"))
-            .role(Role::Button)
-            .aria_label(SharedString::from(format!("{} Color", class.title())))
-            .tab_index(0)
-            .cursor_pointer()
-            .focus_visible(move |style| style.border_color(theme.accent))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.color = (!open).then_some(class);
-                cx.notify();
-            }));
+            let row = line()
+                .child(dot(color, 14.))
+                .child(
+                    div()
+                        .w(px(96.))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(capitalized(class.title())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(theme.secondary)
+                        .child(hint(class)),
+                )
+                .child(super::controls::icon("right.svg", 12., theme.secondary))
+                .id(ElementId::Name(format!("color-{key}").into()))
+                .debug_selector(move || format!("color-{key}"))
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("{} Color", class.title())))
+                .tab_index(0)
+                .cursor_pointer()
+                .focus_visible(move |style| style.border_color(theme.accent))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.color = (!open).then_some(class);
+                    cx.notify();
+                }));
             let swatches = open.then(|| swatch_strip(class, base, theme, cx));
             div().child(row).children(swatches).into_any_element()
         })

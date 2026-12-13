@@ -43,15 +43,15 @@ use crate::{
 };
 
 const TITLE: &str = "Nervi Settings";
-pub(crate) const SIZE: (f32, f32) = (720., 560.);
+pub(crate) const SIZE: (f32, f32) = (720., 670.);
 pub(crate) const MIN_SIZE: (f32, f32) = (600., 420.);
-pub(crate) const SIDEBAR: f32 = 200.;
+pub(crate) const SIDEBAR: f32 = 178.;
 /// Clear of the traffic lights, which sit in the sidebar's top.
 const SIDEBAR_TOP: f32 = 52.;
 const COLUMN: f32 = 600.;
 const COLUMN_INSET: f32 = 20.;
-const GROUP_GAP: f32 = 22.;
-const BADGE: f32 = 22.;
+const GROUP_GAP: f32 = 16.;
+
 /// How often the Machines page asks the hub again while it shows.
 const MACHINE_POLL: Duration = Duration::from_secs(3);
 /// A click on a pop-up that a click outside its menu just closed only closes it.
@@ -92,17 +92,6 @@ impl Section {
             Self::Appearance => "palette.svg",
             Self::Notifications => "bell.svg",
             Self::About => "info.svg",
-        }
-    }
-
-    /// The badge colour: `NSColor`'s system gray, teal, indigo, red, blue.
-    fn tint(self) -> u32 {
-        match self {
-            Self::General => 0x8e8e93,
-            Self::Machines => 0x30b0c7,
-            Self::Appearance => 0x5e5ce6,
-            Self::Notifications => 0xff3b30,
-            Self::About => 0x007aff,
         }
     }
 }
@@ -216,12 +205,11 @@ pub(crate) fn refresh(cx: &mut App) {
     }
 }
 
-/// The hub sent a frame: only the Notifications page shows anything of it
-/// (the producers it has seen).
+/// Refresh the ribbon preview and the producers seen by Notifications.
 pub(crate) fn snapshot_changed(cx: &mut App) {
     if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
         let _ = handle.update(cx, |this, _, cx| {
-            if this.section == Section::Notifications {
+            if matches!(this.section, Section::Notifications | Section::Appearance) {
                 cx.notify();
             }
         });
@@ -469,21 +457,15 @@ impl SettingsWindow {
                         .text_color(crate::panel::theme::on(theme.accent))
                 })
                 .when(chosen && !keyboard, |row| row.bg(theme.selection))
-                .child(
-                    div()
-                        .size(px(BADGE))
-                        .flex_none()
-                        .rounded(px(6.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(crate::panel::theme::with_alpha(section.tint(), 1.))
-                        .child(icon(
-                            section.glyph(),
-                            14.,
-                            crate::panel::theme::with_alpha(0xffffff, 1.),
-                        )),
-                )
+                .child(icon(
+                    section.glyph(),
+                    18.,
+                    if chosen && keyboard {
+                        crate::panel::theme::on(theme.accent)
+                    } else {
+                        theme.secondary
+                    },
+                ))
                 .child(section.title())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.focus.focus(window, cx);
@@ -508,31 +490,31 @@ impl SettingsWindow {
                     .px(px(10.))
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .pl(px(6.))
+                            .pb(px(15.))
+                            .child(img("logo.png").size(px(30.)))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(19.))
+                                    .child("Nervi"),
+                            ),
+                    )
                     .children(rows),
             )
             .child(
                 div()
-                    .border_t_1()
-                    .border_color(theme.separator)
-                    .px(px(12.))
-                    .py(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .px(px(18.))
+                    .pb(px(16.))
                     .text_size(px(FOOTNOTE))
-                    .child(img("logo.png").size(px(18.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("Nervi"),
-                    )
-                    .child(
-                        div()
-                            .text_color(theme.tertiary)
-                            .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
-                    ),
+                    .text_color(theme.secondary)
+                    .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
             )
             .into_any_element()
     }
@@ -541,7 +523,8 @@ impl SettingsWindow {
         let prefs = *cx.global::<Preferences>();
         let stored = stored(cx);
         let groups = match self.section {
-            Section::General => {
+            Section::General => general::general(self, prefs, theme, cx),
+            Section::Appearance => {
                 #[cfg(windows)]
                 let reduce_motion = crate::surface::reduced_motion();
                 #[cfg(target_os = "macos")]
@@ -550,9 +533,8 @@ impl SettingsWindow {
                 // A snapshot run draws on the defaults, whatever this Mac uses.
                 #[cfg(feature = "snapshot")]
                 let reduce_motion = reduce_motion && !crate::snapshot::drawing();
-                general::general(self, prefs, reduce_motion, theme, cx)
+                general::appearance(self, prefs, &stored, dark, reduce_motion, theme, cx)
             }
-            Section::Appearance => general::appearance(self, prefs, &stored, dark, theme, cx),
             Section::Notifications => {
                 let snapshot = crate::app::snapshot(cx);
                 notifications::notifications(&stored, &snapshot, theme, cx)
@@ -608,7 +590,7 @@ impl Render for SettingsWindow {
                             .px(px(COLUMN_INSET))
                             .flex()
                             .items_center()
-                            .text_size(px(15.))
+                            .text_size(px(19.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )

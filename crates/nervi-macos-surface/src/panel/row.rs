@@ -21,10 +21,10 @@ use super::{
 };
 use crate::preferences::{Palette, Preferences};
 
-pub(crate) const ROW_HEIGHT: f32 = 30.;
+pub(crate) const ROW_HEIGHT: f32 = 52.;
 pub(super) const SLOT_SIZE: f32 = 28.;
 pub(super) const ICON_SIZE: f32 = 14.;
-const DOT_SIZE: f32 = 14.;
+const DOT_SIZE: f32 = 10.;
 const GROUP_MARK_SIZE: f32 = 12.;
 const ROOT_INDENT: f32 = 12.;
 /// A subtask sits 14 points further in than a root.
@@ -41,7 +41,7 @@ pub(crate) fn status_color(palette: Palette, class: StatusClass, dark: bool) -> 
     rgb(u32::from_be_bytes([0, color.r, color.g, color.b]))
 }
 
-/// A row column, in the order Settings lists them.
+/// A row field, in the order Settings lists them.
 #[derive(Clone, Copy)]
 pub(crate) enum Column {
     Name,
@@ -73,13 +73,12 @@ impl Column {
         }
     }
 
-    /// `(ideal, min)` width; `None` for the column that takes what is left.
+    /// `(ideal, min)` width. Name and activity share the remaining space.
     pub(crate) fn width(self) -> Option<(f32, f32)> {
         match self {
-            Self::Name => Some((108., 72.)),
-            Self::Activity => None,
-            Self::Machine => Some((72., 72.)),
-            Self::Updated => Some((72., 56.)),
+            Self::Name | Self::Activity => None,
+            Self::Machine => Some((72., 0.)),
+            Self::Updated => Some((34., 28.)),
         }
     }
 }
@@ -159,6 +158,11 @@ impl Panel {
             .aria_expanded(open)
             .aria_selected(focused)
             .when(focused, |row| row.aria_active_descendant())
+            .mx(px(8.))
+            .rounded(px(9.))
+            .when(StatusClass::of(job) == StatusClass::Attention, |row| {
+                row.bg(Rgba { a: 0.11, ..color })
+            })
             .when(focused, |row| row.bg(theme.focus))
             .when(open && !focused, |row| row.bg(theme.hover))
             .when(!focused, |row| row.hover(move |row| row.bg(theme.hover)))
@@ -166,8 +170,8 @@ impl Panel {
             .items_center()
             .gap(px(ROW_GAP))
             .h(px(ROW_HEIGHT))
-            .pl(px(if member { MEMBER_INDENT } else { ROOT_INDENT }))
-            .pr(px(12.))
+            .pl(px(if member { MEMBER_INDENT } else { ROOT_INDENT }) - px(8.))
+            .pr(px(4.))
             .children(tree_marker(job, member, open, theme))
             .child(status_dot(&id, job, color, theme))
             .child(
@@ -194,6 +198,12 @@ impl Panel {
     ) -> Stateful<Div> {
         let id = row_id(job);
         let title = hook::open_title(job, cx);
+        let class = StatusClass::of(job);
+        let ink = theme.status_ink(status_color(self.palette, class, theme.dark));
+        let (primary, metadata): (Vec<_>, Vec<_>) = cells
+            .into_iter()
+            .partition(|(column, _)| matches!(column, Column::Name | Column::Activity));
+        let has_primary = primary.iter().any(|(_, text)| !text.is_empty());
         div()
             .id(SharedString::from(format!("{id}#open")))
             .flex_1()
@@ -204,11 +214,50 @@ impl Panel {
             .cursor_pointer()
             .tooltip(tip(format!("{title} (⏎)")))
             .on_click(self.row_action(job, RowAction::Open, cx))
-            // An empty cell keeps its width, so every row's columns line up.
-            .children(
-                cells
-                    .into_iter()
-                    .map(|(column, text)| cell(&id, column, text, theme)),
+            .when(has_primary, |row| {
+                row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .children(
+                            primary
+                                .into_iter()
+                                .filter(|(_, text)| !text.is_empty())
+                                .map(|(column, text)| cell(&id, column, text, theme)),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .when(has_primary, |meta| {
+                        meta.max_w(gpui::relative(0.48)).items_end()
+                    })
+                    .when(!has_primary, |meta| meta.flex_1())
+                    .child(
+                        div()
+                            .max_w_full()
+                            .truncate()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ink)
+                            .child(class.title()),
+                    )
+                    .when(!metadata.is_empty(), |meta| {
+                        meta.child(
+                            div().flex().max_w_full().min_w_0().gap(px(4.)).children(
+                                metadata
+                                    .into_iter()
+                                    .map(|(column, text)| cell(&id, column, text, theme)),
+                            ),
+                        )
+                    }),
             )
     }
 
@@ -395,14 +444,15 @@ fn cell(row: &SharedString, column: Column, text: String, theme: Theme) -> State
         .when(text.is_empty(), |cell| cell.opacity(0.35));
     let sized = match column.width() {
         Some((ideal, min)) => base.w(px(ideal)).min_w(px(min)),
-        None => base.flex_1().min_w_0(),
+        None => base.w_full().min_w_0(),
     };
     match column {
-        Column::Name => sized.font_weight(FontWeight::MEDIUM),
-        Column::Activity => sized.text_color(theme.secondary).text_size(px(11.)),
+        Column::Name => sized.text_size(px(14.)).font_weight(FontWeight::SEMIBOLD),
+        Column::Activity => sized.text_color(theme.secondary).text_size(px(12.)),
         Column::Machine | Column::Updated => sized
             .text_color(theme.secondary)
-            .text_size(px(10.))
+            .text_size(px(11.))
+            .text_right()
             .font_family(MONOSPACE),
     }
     .child(text)

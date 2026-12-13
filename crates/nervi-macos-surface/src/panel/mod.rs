@@ -55,8 +55,9 @@ use crate::{
 
 const MONOSPACE: &str = if cfg!(windows) { "Consolas" } else { "Menlo" };
 pub(crate) const PANEL_TITLE: &str = "Nervi";
-pub(crate) const COMPACT_START_HEIGHT: f32 = 92.;
-const RESIZE_FOOTER_HEIGHT: f32 = 13.;
+pub(crate) const COMPACT_START_HEIGHT: f32 =
+    header::BAR_HEIGHT + row::ROW_HEIGHT + RESIZE_FOOTER_HEIGHT + 2.;
+const RESIZE_FOOTER_HEIGHT: f32 = 34.;
 /// The tick while something on screen counts seconds.
 const AGE_REFRESH: Duration = Duration::from_secs(1);
 /// The longest the panel goes without a redraw.
@@ -619,7 +620,7 @@ impl Render for Panel {
         };
         let fit = self.fit_listener(native, items.len().max(1), prefs, coaching);
         let column = if coaching {
-            column().child(self.coach(theme, cx))
+            column().pb(px(13.)).child(self.coach(theme, cx))
         } else {
             column()
                 .child(self.header(connection, theme, cx))
@@ -642,6 +643,9 @@ impl Render for Panel {
             .text_size(px(13.))
             .line_height(px(17.))
             .child(column.on_children_prepainted(fit))
+            .when(!coaching, |panel| {
+                panel.child(self.footer(connection, theme))
+            })
             .child(self.grip(theme, cx))
     }
 }

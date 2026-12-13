@@ -37,7 +37,7 @@ fn section_label(title: &str, theme: Theme) -> Div {
         .pt(px(2.))
         .text_size(px(10.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.tertiary)
+        .text_color(theme.secondary)
         .child(title.to_owned())
 }
 
@@ -45,7 +45,11 @@ fn section_label(title: &str, theme: Theme) -> Div {
 fn value_label(label: &'static str, copied: bool, theme: Theme) -> Div {
     let text = if copied { COPIED } else { label };
     div()
-        .text_color(if copied { theme.accent } else { theme.tertiary })
+        .text_color(if copied {
+            theme.accent
+        } else {
+            theme.secondary
+        })
         .child(text)
 }
 
@@ -111,7 +115,7 @@ impl Panel {
         if count > 0 {
             return inset.child(
                 section_label("Subtasks", theme)
-                    .child(div().text_color(theme.tertiary).child(count.to_string())),
+                    .child(div().text_color(theme.secondary).child(count.to_string())),
             );
         }
         let visibility = cx
@@ -119,7 +123,7 @@ impl Panel {
             .panel_member_visibility;
         inset
             .text_size(px(10.))
-            .text_color(theme.tertiary)
+            .text_color(theme.secondary)
             .child(empty_subtasks_hint(visibility))
     }
 
@@ -133,15 +137,14 @@ impl Panel {
             .pl(px(inset))
             .pr(px(10.))
             .pb(px(9.))
-            .text_size(px(11.))
-            .child(section_label("Details", theme))
+            .text_size(px(12.))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .p_2()
-                    .rounded_md()
+                    .p_3()
+                    .rounded(px(10.))
                     .bg(theme.group_fill)
                     .children(job.extensions.last_prompt.as_deref().map(|prompt| {
                         let copied = self.just_copied(&value_id(&id, PROMPT));

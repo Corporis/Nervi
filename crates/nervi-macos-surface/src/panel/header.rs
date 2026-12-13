@@ -1,4 +1,4 @@
-//! The bar above the rows: counts, grouping, Refresh, Clear and Settings.
+//! The toolbar and the footer showing the current grouping and counts.
 //!
 //! Every control has hover text and a spoken label, and is a Tab stop.
 
@@ -21,7 +21,7 @@ const REFRESH_PATH: &str = "/v1/refresh";
 pub(super) const CLEAR_PATH: &str = "/v1/clear";
 /// What a count shows while there is no live hub to count.
 const NO_COUNT: &str = "–";
-pub(crate) const BAR_HEIGHT: f32 = 40.;
+pub(crate) const BAR_HEIGHT: f32 = 54.;
 
 /// One header button: its id, icon, spoken label and hover text.
 struct Tool {
@@ -106,10 +106,9 @@ impl Panel {
     }
 
     fn toolbar(&self, connection: Connection, theme: Theme, cx: &Context<Self>) -> Div {
-        let tally = self.snapshot.summary.tally();
-        let (running, attention) = metrics(tally.running, tally.attention, connection);
+        let total = self.snapshot.summary.tally().total();
         let can_request = !self.request_pending;
-        let can_clear = can_request && connection.is_live() && tally.total() > 0;
+        let can_clear = can_request && connection.is_live() && total > 0;
         div()
             .flex()
             .items_center()
@@ -117,22 +116,28 @@ impl Panel {
             .pl(px(12.))
             .pr(px(10.))
             .gap(px(4.))
-            .child(self.metric(
-                "running",
-                "running.svg",
-                running,
-                StatusClass::Running,
-                theme,
-            ))
-            .children(attention.map(|attention| {
-                self.metric(
-                    "attention",
-                    "attention.svg",
-                    attention,
-                    StatusClass::Attention,
-                    theme,
+            .child(gpui::img("logo.png").size(px(26.)))
+            .child(
+                div()
+                    .pl(px(4.))
+                    .text_size(px(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Nervi"),
+            )
+            .when(connection.is_live(), |bar| {
+                bar.child(
+                    div()
+                        .pl(px(5.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(theme.secondary)
+                        .child(format!(
+                            "{} {}",
+                            total,
+                            if total == 1 { "job" } else { "jobs" }
+                        )),
                 )
-            }))
+            })
             .child(div().flex_1())
             .child(self.group_tool(theme, cx))
             .child(
@@ -209,6 +214,48 @@ impl Panel {
             }))
     }
 
+    pub(super) fn footer(&self, connection: Connection, theme: Theme) -> Div {
+        let tally = self.snapshot.summary.tally();
+        let (running, attention) = metrics(tally.running, tally.attention, connection);
+        div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .h(px(super::RESIZE_FOOTER_HEIGHT))
+            .flex()
+            .items_center()
+            .pl(px(18.))
+            .pr(px(28.))
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(theme.secondary)
+            .child(
+                svg()
+                    .path("group.svg")
+                    .size(px(14.))
+                    .text_color(theme.secondary),
+            )
+            .child(self.grouping.title())
+            .child(div().flex_1())
+            .child(self.metric(
+                "running",
+                "running.svg",
+                running,
+                StatusClass::Running,
+                theme,
+            ))
+            .children(attention.map(|attention| {
+                self.metric(
+                    "attention",
+                    "attention.svg",
+                    attention,
+                    StatusClass::Attention,
+                    theme,
+                )
+            }))
+    }
+
     fn metric(
         &self,
         id: &'static str,
@@ -218,7 +265,7 @@ impl Panel {
         theme: Theme,
     ) -> Stateful<Div> {
         let color = if metric.live {
-            status_color(self.palette, status, theme.dark)
+            theme.status_ink(status_color(self.palette, status, theme.dark))
         } else {
             theme.secondary
         };
@@ -232,7 +279,7 @@ impl Panel {
             .gap(px(2.))
             .text_color(color)
             .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(ICON_SIZE))
+            .text_size(px(12.))
             .child(
                 div()
                     .size(px(SLOT_SIZE))

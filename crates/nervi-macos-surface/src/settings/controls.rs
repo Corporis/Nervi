@@ -13,10 +13,10 @@ use super::{SettingsWindow, theme::Theme};
 
 pub(super) const BODY: f32 = 13.;
 pub(super) const FOOTNOTE: f32 = 11.;
-const HEADER: f32 = 12.;
+const HEADER: f32 = 14.;
 const ROW: f32 = 34.;
 const ROW_INSET: f32 = 12.;
-const CARD_RADIUS: f32 = 10.;
+const CARD_RADIUS: f32 = 12.;
 const CONTROL: f32 = 22.;
 const CONTROL_RADIUS: f32 = 6.;
 const SWITCH: (f32, f32) = (32., 18.);
@@ -94,11 +94,10 @@ impl Group {
             .flex_col()
             .children(self.header.map(|header| {
                 div()
-                    .px(px(ROW_INSET))
-                    .pb(px(6.))
+                    .pb(px(8.))
                     .text_size(px(HEADER))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.secondary)
+                    .text_color(theme.text)
                     .child(header)
             }))
             .children(card)

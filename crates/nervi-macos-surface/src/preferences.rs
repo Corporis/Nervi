@@ -66,7 +66,7 @@ impl Default for Preferences {
             ribbon_thickness: 7.,
             ribbon_length_scale: 1.6,
             panel_width: 460.,
-            panel_height: 360.,
+            panel_height: 600.,
             panel_group_mode: GroupMode::default(),
             panel_member_visibility: MemberVisibility::default(),
             panel_columns: DEFAULT_PANEL_COLUMNS,
