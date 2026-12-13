@@ -12,10 +12,7 @@ use super::{
     theme::Theme,
     tooltip::tip,
 };
-use crate::{
-    app::{show_settings, update_preferences},
-    preferences::GroupMode,
-};
+use crate::app::{show_settings, update_preferences};
 
 const REFRESH_PATH: &str = "/v1/refresh";
 pub(super) const CLEAR_PATH: &str = "/v1/clear";
@@ -93,19 +90,6 @@ fn metrics(running: usize, attention: usize, connection: Connection) -> (Metric,
 
 impl Panel {
     pub(super) fn header(&self, connection: Connection, theme: Theme, cx: &Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(theme.rule)
-            .child(self.toolbar(connection, theme, cx))
-            .when(self.group_picker, |header| {
-                header.child(self.group_picker(theme, cx))
-            })
-    }
-
-    fn toolbar(&self, connection: Connection, theme: Theme, cx: &Context<Self>) -> Div {
         let tally = self.snapshot.summary.tally();
         let (running, attention) = metrics(tally.running, tally.attention, connection);
         let can_request = !self.request_pending;
@@ -113,6 +97,9 @@ impl Panel {
         div()
             .flex()
             .items_center()
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(theme.rule)
             .h(px(BAR_HEIGHT))
             .pl(px(12.))
             .pr(px(10.))
@@ -166,46 +153,16 @@ impl Panel {
             help: "",
         };
         tool(group, theme, true)
-            .aria_value(mode)
-            .aria_expanded(self.group_picker)
-            .tooltip(tip(format!("Group by {mode}")))
-            .on_click(cx.listener(|panel, _, _, cx| {
-                panel.group_picker = !panel.group_picker;
-                cx.notify();
-            }))
-    }
-
-    fn group_picker(&self, theme: Theme, cx: &Context<Self>) -> Div {
-        div()
-            .flex()
-            .justify_end()
+            .w(px(72.))
             .gap_1()
-            .px_3()
-            .pb_2()
-            .children(GroupMode::ALL.into_iter().map(|mode| {
-                let selected = self.grouping == mode;
-                div()
-                    .id(mode.title())
-                    .role(Role::RadioButton)
-                    .aria_label(mode.title())
-                    .aria_selected(selected)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .text_size(px(11.))
-                    .child(mode.title())
-                    .when(selected, |item| item.bg(theme.selected))
-                    .when(!selected, |item| {
-                        item.hover(move |item| item.bg(theme.hover))
-                    })
-                    .focus_visible(move |item| item.bg(theme.focus))
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        update_preferences(cx, |prefs| prefs.panel_group_mode = mode);
-                        panel.group_picker = false;
-                        cx.notify();
-                    }))
+            .text_size(px(11.))
+            .child(mode)
+            .aria_value(mode)
+            .tooltip(tip(format!("Group by {}", self.grouping.next().title())))
+            .on_click(cx.listener(|_, _, _, cx| {
+                update_preferences(cx, |prefs| {
+                    prefs.panel_group_mode = prefs.panel_group_mode.next();
+                });
             }))
     }
 
