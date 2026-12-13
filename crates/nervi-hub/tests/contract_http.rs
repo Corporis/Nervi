@@ -257,9 +257,37 @@ async fn test_health_returns_the_service_literal() {
             "version": "0.1.0",
             "release": nervi_hub::http::RELEASE,
             "watchers": 0,
-            "notifying": []
+            "notifying": [],
+            "activity": null
         })
     );
+}
+
+#[tokio::test]
+async fn test_an_activity_report_is_kept_and_shown_on_health() {
+    let hub = hub();
+    let body = json!({ "locked": true, "idleSeconds": 42.0 }).to_string();
+    let reply = call(
+        &hub,
+        request("PUT", "/v1/activity", Body::from(body), loopback()),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    let health = call(&hub, get("/v1/health")).await.json();
+    assert_eq!(health["activity"]["locked"], true);
+    assert_eq!(health["activity"]["idleSeconds"], 42.0);
+}
+
+#[tokio::test]
+async fn test_an_activity_report_missing_a_fact_is_refused() {
+    let body = json!({ "locked": true }).to_string();
+    let reply = call(
+        &hub(),
+        request("PUT", "/v1/activity", Body::from(body), loopback()),
+    )
+    .await;
+    assert!(reply.status.is_client_error(), "{}", reply.status);
 }
 
 #[tokio::test]

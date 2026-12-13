@@ -127,6 +127,7 @@ pub fn router(state: HubState) -> Router {
             "/v1/clients/{id}",
             axum::routing::put(admin::configure_client),
         )
+        .route("/v1/activity", axum::routing::put(admin::report_activity))
         .route("/v1/notifications/result", post(admin::notification_result))
         .route(
             "/v1/machines",

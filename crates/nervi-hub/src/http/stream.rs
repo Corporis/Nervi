@@ -65,6 +65,10 @@ struct SurfaceQuery {
     local_only: bool,
     #[serde(rename = "instanceId")]
     instance: Option<String>,
+    /// A second executor instance this connection delivers for
+    /// (`RosterGuard::add_relay`).
+    #[serde(rename = "relayInstanceId")]
+    relay: Option<String>,
     #[serde(default)]
     notifications: bool,
 }
@@ -74,11 +78,20 @@ async fn stream(
     Query(query): Query<SurfaceQuery>,
 ) -> Sse<KeepAliveStream<FrameStream>> {
     let label = query.surface.as_deref().unwrap_or("anonymous");
-    let presence = state.roster.subscribe_client(
+    let mut presence = state.roster.subscribe_client(
         label,
         query.instance.as_deref().unwrap_or(""),
         query.notifications && !query.local_only,
     );
+    if let Some(relay) = query
+        .relay
+        .as_deref()
+        .map(str::trim)
+        .filter(|relay| !relay.is_empty() && query.notifications && !query.local_only)
+        .filter(|relay| Some(*relay) != query.instance.as_deref())
+    {
+        presence.add_relay(relay);
+    }
     let connection = presence.connection_id();
     tracing::info!(surface = label, "surface attached");
 

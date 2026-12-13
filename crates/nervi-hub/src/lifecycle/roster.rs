@@ -3,13 +3,17 @@
 //! Every connection that registered as a notification executor
 //! (`notifications=true`) and whose instance preferences accept an event is a
 //! target: the hub broadcasts. Each instance's own switches, filters, quiet
-//! hours and mutes decide what it shows.
+//! hours and mutes decide what it shows, and an instance that asks for
+//! `deliverWhen: away` hears only while the person is away from this machine
+//! ([`super::activity`]).
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use crate::sse::ChangeSignal;
 
+use super::activity::{Activity, ActivityReport};
 use super::refcount::{Presence, Subscription, Watchers};
 
 /// Live surface connections and the notification preferences they sent.
@@ -24,6 +28,22 @@ pub struct SurfaceRoster {
 struct Inner {
     clients: HashMap<u64, Client>,
     preferences: HashMap<String, ClientPreferences>,
+    /// The desktop surface's last report of the person at this machine.
+    activity: Option<Activity>,
+}
+
+impl Inner {
+    /// The instances that hear only while the person is away and are now.
+    fn away_instances(&self, now: Instant) -> Vec<String> {
+        self.preferences
+            .iter()
+            .filter(|(_, p)| {
+                p.deliver_when == DeliverWhen::Away
+                    && Activity::away(self.activity.as_ref(), p.away_after_seconds, now)
+            })
+            .map(|(instance, _)| instance.clone())
+            .collect()
+    }
 }
 
 impl SurfaceRoster {
@@ -37,6 +57,7 @@ impl SurfaceRoster {
             inner: Arc::new(Mutex::new(Inner {
                 clients: HashMap::new(),
                 preferences: HashMap::new(),
+                activity: None,
             })),
             next_id: Arc::new(AtomicU64::new(1)),
             changes,
@@ -74,6 +95,7 @@ impl SurfaceRoster {
                     surface: label.clone(),
                     instance,
                     capable,
+                    connection: id,
                 },
             );
         }
@@ -87,14 +109,20 @@ impl SurfaceRoster {
         RosterGuard {
             subscription: Some(subscription),
             id,
+            relays: Vec::new(),
             label,
             inner: Arc::clone(&self.inner),
+            next_id: Arc::clone(&self.next_id),
         }
     }
 
-    /// Every open connection, executor or not.
+    /// Every open connection, executor or not. A relay instance is not one.
     pub fn watchers(&self) -> usize {
-        self.lock().clients.len()
+        self.lock()
+            .clients
+            .iter()
+            .filter(|(id, client)| client.connection == **id)
+            .count()
     }
 
     /// The labels of the connections that deliver notifications, sorted and
@@ -126,6 +154,7 @@ impl SurfaceRoster {
                     let Inner {
                         clients,
                         preferences,
+                        ..
                     } = &mut *inner;
                     // The instance just written stays: it may not have
                     // connected its stream yet.
@@ -141,6 +170,37 @@ impl SurfaceRoster {
             self.changes.raise();
         }
     }
+    /// Keep what the desktop surface saw at `now`. It changes no frame, but
+    /// an instance that hears only while the person is away and has just
+    /// become so is owed what still waits for them: one frame is raised.
+    pub fn report_activity(&self, report: ActivityReport, now: Instant) {
+        let left = {
+            let mut inner = self.lock();
+            let before = inner.away_instances(now);
+            inner.activity = Some(Activity::new(report, now));
+            inner
+                .away_instances(now)
+                .iter()
+                .any(|instance| !before.contains(instance))
+        };
+        if left {
+            self.changes.raise();
+        }
+    }
+
+    /// Whether `instance` asked to hear only while the person is away.
+    pub(crate) fn hears_when_away(&self, instance: &str) -> bool {
+        self.lock()
+            .preferences
+            .get(instance)
+            .is_some_and(|p| p.deliver_when == DeliverWhen::Away)
+    }
+
+    /// The last activity report and its age at `now`, or null.
+    pub fn activity_json(&self, now: Instant) -> serde_json::Value {
+        Activity::describe(self.lock().activity.as_ref(), now)
+    }
+
     /// None while no notification surface is connected. An empty list means
     /// the connected surfaces' preferences suppressed this event.
     pub(crate) fn targets(
@@ -148,6 +208,7 @@ impl SurfaceRoster {
         job: &serde_json::Value,
         level: u64,
         kind: &str,
+        now: Instant,
     ) -> Option<Vec<(String, u64, bool)>> {
         let inner = self.lock();
         if !inner.clients.values().any(|client| client.capable) {
@@ -157,12 +218,26 @@ impl SurfaceRoster {
         let mut clients: Vec<_> = inner
             .clients
             .iter()
-            .filter(|(_, client)| {
+            .filter(|(id, client)| {
                 if !client.capable {
                     return false;
                 }
-                let p = inner.preferences.get(&client.instance).unwrap_or(&fallback);
+                // A relay rides another instance's connection and hears
+                // nothing until it says what it wants.
+                let relay = client.connection != **id;
+                let Some(p) = inner
+                    .preferences
+                    .get(&client.instance)
+                    .or((!relay).then_some(&fallback))
+                else {
+                    return false;
+                };
                 if !p.enabled {
+                    return false;
+                }
+                if p.deliver_when == DeliverWhen::Away
+                    && !Activity::away(inner.activity.as_ref(), p.away_after_seconds, now)
+                {
                     return false;
                 }
                 match kind {
@@ -241,10 +316,10 @@ impl SurfaceRoster {
         clients.dedup_by(|a, b| a.1.instance == b.1.instance);
         let targets = clients
             .into_iter()
-            .map(|(id, c)| {
+            .map(|(_, c)| {
                 (
                     c.instance.clone(),
-                    *id,
+                    c.connection,
                     inner
                         .preferences
                         .get(&c.instance)
@@ -268,13 +343,37 @@ impl SurfaceRoster {
 pub struct RosterGuard {
     subscription: Option<Subscription>,
     id: u64,
+    /// Relay instances this connection also delivers for.
+    relays: Vec<u64>,
     label: String,
     inner: Arc<Mutex<Inner>>,
+    next_id: Arc<AtomicU64>,
 }
 
 impl RosterGuard {
     pub fn connection_id(&self) -> u64 {
         self.id
+    }
+
+    /// Deliver notifications for `instance` on this connection too: an
+    /// executor that hands them on elsewhere (a phone) and may hold only one
+    /// stream. It has its own preferences and leaves with the connection.
+    pub fn add_relay(&mut self, instance: &str) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(surface) = inner.clients.get(&self.id).map(|own| own.surface.clone()) else {
+            return;
+        };
+        inner.clients.insert(
+            id,
+            Client {
+                surface,
+                instance: instance.to_owned(),
+                capable: true,
+                connection: self.id,
+            },
+        );
+        self.relays.push(id);
     }
 }
 impl Drop for RosterGuard {
@@ -282,6 +381,9 @@ impl Drop for RosterGuard {
         let remaining = {
             let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
             inner.clients.remove(&self.id);
+            for relay in &self.relays {
+                inner.clients.remove(relay);
+            }
             inner.clients.len()
         };
         tracing::info!(surface = self.label.as_str(), remaining, "surface detached");
@@ -305,6 +407,9 @@ struct Client {
     surface: String,
     instance: String,
     capable: bool,
+    /// The connection that delivers for it: its own id, or for a relay the
+    /// connection that carries it.
+    connection: u64,
 }
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -342,6 +447,23 @@ pub struct ClientPreferences {
     pub muted_producers: Vec<String>,
     #[serde(default)]
     pub muted_projects: Vec<String>,
+    /// `away`: only while the person is away from this machine — a relay to
+    /// another device. Every other surface notifies `always`.
+    #[serde(default)]
+    pub deliver_when: DeliverWhen,
+    /// No input for this long is away, for a `deliverWhen: away` instance:
+    /// a minute at least, so a pause to read is not leaving.
+    #[serde(default = "away_threshold", deserialize_with = "at_least_a_minute")]
+    pub away_after_seconds: f64,
+}
+
+/// When an instance wants its notifications.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeliverWhen {
+    #[default]
+    Always,
+    Away,
 }
 impl ClientPreferences {
     /// A surface that asked to execute notifications and has not PUT its own
@@ -358,6 +480,18 @@ impl ClientPreferences {
     }
 }
 
+/// The shortest away threshold an instance may ask for.
+const SHORTEST_AWAY: f64 = 60.0;
+
+fn at_least_a_minute<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let seconds = <f64 as serde::Deserialize>::deserialize(d)?;
+    Ok(if seconds.is_finite() {
+        seconds.max(SHORTEST_AWAY)
+    } else {
+        away_threshold()
+    })
+}
+
 fn default_floor() -> u64 {
     2
 }
@@ -367,4 +501,66 @@ fn yes() -> bool {
 
 fn success_threshold() -> f64 {
     300.0
+}
+
+fn away_threshold() -> f64 {
+    180.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(locked: bool, idle_seconds: f64) -> ActivityReport {
+        ActivityReport {
+            locked,
+            idle_seconds,
+        }
+    }
+
+    #[test]
+    fn leaving_the_machine_raises_a_frame_only_when_an_instance_becomes_away() {
+        let changes = ChangeSignal::new();
+        let roster = SurfaceRoster::new(changes.clone());
+        let away_only = serde_json::from_value(
+            serde_json::json!({"enabled":true,"deliverWhen":"away","awayAfterSeconds":180}),
+        )
+        .unwrap();
+        roster.configure_client("phone".into(), away_only);
+        changes.take();
+        let now = Instant::now();
+        roster.report_activity(report(false, 3.0), now);
+        assert!(!changes.take(), "a first report of presence owes nobody");
+        roster.report_activity(report(false, 10.0), now);
+        assert!(!changes.take(), "still here");
+        roster.report_activity(report(true, 0.0), now);
+        assert!(changes.take(), "locked: away");
+        roster.report_activity(report(false, 500.0), now);
+        assert!(!changes.take(), "still away");
+        roster.report_activity(report(false, 1.0), now);
+        roster.report_activity(report(false, 200.0), now);
+        assert!(changes.take(), "input stopped: away");
+    }
+
+    #[test]
+    fn an_away_threshold_is_a_minute_at_least() {
+        for (asked, kept) in [(0.0, 60.0), (-5.0, 60.0), (90.0, 90.0)] {
+            let p: ClientPreferences = serde_json::from_value(
+                serde_json::json!({"deliverWhen":"away","awayAfterSeconds":asked}),
+            )
+            .unwrap();
+            assert_eq!(p.away_after_seconds, kept);
+        }
+    }
+
+    #[test]
+    fn a_relay_that_said_nothing_hears_nothing() {
+        let roster = SurfaceRoster::new(ChangeSignal::new());
+        let mut guard = roster.subscribe_client("cordis", "cordis", true);
+        guard.add_relay("cordis-phone");
+        let job = serde_json::json!({"id":"codex:s"});
+        let targets = roster.targets(&job, 3, "failure", Instant::now()).unwrap();
+        let instances: Vec<_> = targets.iter().map(|(i, ..)| i.as_str()).collect();
+        assert_eq!(instances, ["cordis"]);
+    }
 }

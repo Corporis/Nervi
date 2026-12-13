@@ -36,6 +36,7 @@ pub(super) async fn health(State(state): State<HubState>) -> (StatusCode, Json<V
             "release": RELEASE,
             "watchers": roster.watchers(),
             "notifying": roster.executors(),
+            "activity": roster.activity_json(std::time::Instant::now()),
         })),
     )
 }
@@ -117,6 +118,17 @@ pub(super) async fn configure_client(
     Json(preferences): Json<crate::lifecycle::roster::ClientPreferences>,
 ) -> Json<Value> {
     state.roster().configure_client(id, preferences);
+    Json(json!({"ok":true}))
+}
+/// The desktop surface's report of the person at this machine: two OS
+/// facts. Who hears a notification because of it is the hub's to decide.
+pub(super) async fn report_activity(
+    State(state): State<HubState>,
+    Json(report): Json<crate::lifecycle::ActivityReport>,
+) -> Json<Value> {
+    state
+        .roster()
+        .report_activity(report, std::time::Instant::now());
     Json(json!({"ok":true}))
 }
 pub(super) async fn notification_result(Json(result): Json<Value>) -> Json<Value> {
