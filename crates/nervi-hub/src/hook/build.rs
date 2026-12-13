@@ -25,7 +25,6 @@ pub fn build_job(
     let now = WireTime::new(clock.now());
     let cwd = cwd(payload);
     let project = project_name(&cwd).to_string();
-    let location = location(payload, producer, &cwd, &project);
     let mut extensions = Map::new();
     if let Some(ev) = get_str(payload, &["hook_event_name", "hookEventName", "event"]) {
         extensions.insert("hookEvent".into(), json!(ev));
@@ -45,6 +44,8 @@ pub fn build_job(
             json!({"host":host.to_lowercase(),"terminal":terminal}),
         );
     }
+    let in_terminal = extensions.contains_key("terminal");
+    let location = location(payload, producer, &cwd, &project, session, in_terminal);
     if let Some(model) = get_text(payload, &["model"]) {
         extensions.insert("model".into(), json!(model));
     }
@@ -158,18 +159,38 @@ pub fn build_job(
     }
 }
 
-fn location(payload: &Value, producer: Producer, cwd: &str, project: &str) -> LocationInfo {
+fn location(
+    payload: &Value,
+    producer: Producer,
+    cwd: &str,
+    project: &str,
+    session: &str,
+    in_terminal: bool,
+) -> LocationInfo {
     let host = "session";
     let mut focus_hint = format!("{} · {project} · {host}", producer.name());
     if !cwd.is_empty() {
         focus_hint = format!("{focus_hint} · {cwd}");
     }
-    let open_url = path::to_file_uri(cwd);
+    let thread = (producer == Producer::Codex && !in_terminal)
+        .then(|| codex_thread(session))
+        .flatten();
+    let open_url = thread.or_else(|| path::to_file_uri(cwd));
     LocationInfo {
         open_url,
         focus_hint: Some(focus_hint),
         log_path: get_text(payload, &["transcript_path", "transcriptPath"]),
     }
+}
+
+/// The Codex app's link to a conversation. A Codex conversation no terminal
+/// holds is the app's — its app-server runs detached, with no tty — and its
+/// session id is the app's thread id. Only an id of hex digits and dashes
+/// goes into the URL.
+fn codex_thread(session: &str) -> Option<String> {
+    let id = session.trim();
+    (!id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+        .then(|| format!("codex://threads/{id}"))
 }
 
 /// Display-only actions: Open/Focus first, then Copy, then Open logs.

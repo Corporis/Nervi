@@ -72,6 +72,7 @@ pub trait Clipboard {
 }
 
 const COPY_FAILED: &str = "Could not reach the clipboard";
+const NO_TERMINAL: &str = "Could not find the agent's terminal";
 
 /// Carry out `action` for `job`.
 ///
@@ -95,22 +96,31 @@ pub fn perform(
 
 fn open(job: &JobView, opener: &dyn ShellOpener, clipboard: &mut dyn Clipboard) -> Outcome {
     let landing = landing(job, opener.reach());
-    if let Some(tab) = &landing.terminal
-        && opener.focus_terminal(tab)
-    {
-        return outcome(true, "Opened terminal", true);
+    // An agent in a terminal is reached there, or by a link that routes
+    // itself to it — never by its folder in the file manager, which is not
+    // the agent, and opening it reads as success.
+    if let Some(tab) = &landing.terminal {
+        if opener.focus_terminal(tab) {
+            return outcome(true, "Opened terminal", true);
+        }
+        return match landing.fallback {
+            OpenPlan::Shell(url) => navigation(opener.open_url(&url), NO_TERMINAL),
+            _ => outcome(false, NO_TERMINAL, false),
+        };
     }
     if let Some(url) = &landing.ssh
         && opener.open_url(url)
     {
         return outcome(true, "Opened ssh", true);
     }
-    execute(
-        landing.fallback,
-        "Could not open that folder",
-        opener,
-        clipboard,
-    )
+    match (landing.fallback, landing.folder) {
+        // No app took the link: the job's folder is still somewhere to go.
+        (OpenPlan::Shell(url), Some(folder)) if !opener.open_url(&url) => {
+            navigation(opener.open_path(Path::new(&folder)), "Nothing opened it")
+        }
+        (OpenPlan::Shell(_), Some(_)) => navigation(true, ""),
+        (plan, _) => execute(plan, "Could not open that folder", opener, clipboard),
+    }
 }
 
 fn execute(
@@ -154,6 +164,7 @@ pub struct RecordingOpener {
     opened: std::cell::RefCell<Vec<String>>,
     reach: Reach,
     no_terminals: bool,
+    no_apps: bool,
 }
 
 #[cfg(feature = "testkit")]
@@ -173,6 +184,14 @@ impl RecordingOpener {
         }
     }
 
+    /// No app is installed for any URL it is handed.
+    pub fn without_apps(self) -> Self {
+        Self {
+            no_apps: true,
+            ..self
+        }
+    }
+
     /// What it was asked to open, in order: `url:`, `path:`, `terminal:`.
     pub fn opened(&self) -> Vec<String> {
         self.opened.borrow().clone()
@@ -187,7 +206,7 @@ impl RecordingOpener {
 impl ShellOpener for RecordingOpener {
     fn open_url(&self, url: &str) -> bool {
         self.record(format!("url:{url}"));
-        true
+        !self.no_apps
     }
 
     fn open_path(&self, path: &Path) -> bool {

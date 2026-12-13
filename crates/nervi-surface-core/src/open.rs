@@ -140,8 +140,9 @@ pub struct TerminalTab {
     pub workspace: Option<String>,
 }
 
-/// What Open tries, in order: the terminal tab, the ssh Host, then
-/// [`Self::fallback`], which always says what happened.
+/// What Open tries. A local agent's terminal tab, when it has one, is the
+/// only place it goes: its folder is not the agent. Otherwise the ssh Host,
+/// then [`Self::fallback`], which always says what happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landing {
     /// The local terminal tab the agent runs in.
@@ -149,6 +150,9 @@ pub struct Landing {
     /// `ssh://{host}` for a job on another machine.
     pub ssh: Option<String>,
     pub fallback: OpenPlan,
+    /// A local job's folder, revealed when a [`OpenPlan::Shell`] fallback
+    /// finds no app for its URL — an app's own link with the app not here.
+    pub folder: Option<String>,
     host: Option<String>,
 }
 
@@ -171,6 +175,7 @@ pub fn landing(job: &JobView, reach: Reach) -> Landing {
         .filter(|workspace| path::is_absolute(workspace))
         .map(str::to_string);
     Landing {
+        folder: workspace.clone().filter(|_| host.is_none()),
         terminal: terminal.map(|device| TerminalTab {
             device: device.to_string(),
             workspace,
