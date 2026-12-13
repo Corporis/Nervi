@@ -14,6 +14,7 @@
 //! extension finds and starts a hub.
 
 pub mod action;
+pub mod activity;
 pub mod display;
 pub mod filter;
 pub mod frame;

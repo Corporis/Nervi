@@ -16,6 +16,19 @@ hub's notification id and the job as `activation`, answered by a
 
 Its Settings button opens `nervi://settings`, the installed desktop app’s GPUI Settings window.
 
+Away from the Mac, notifications go to the iPhone. The page's one stream
+also carries a second executor, `cordis-phone` (`relayInstanceId`), with
+`deliverWhen: "away"`. The hub tells it
+only while the screen is locked or there has been no input for
+`awayAfterMinutes` (default 3). It hands each notification to
+`host.notifyDevices` (permission `devices.notify`), and Cordis carries it
+through the person's own iCloud to every iPhone with Cordis signed in to the
+same Apple ID. Nervi.app's Settings ▸ Notifications ▸ iPhone turns it off
+(`notifyPhoneWhenAway`) and sets Away After (`awayAfterMinutes`, 1–30
+minutes). An Ask or finished turn still waiting when the person leaves
+reaches the iPhone then, once. Lock and idle come from Nervi.app; without
+it, the hub counts the person as away.
+
 The status ribbon is the macOS one: the same weights, length curve, motion
 style and colours (lifted 4% toward white on a dark background), sent as
 `host.status`. It reports the hub's `tabIndicators` unchanged — one status per

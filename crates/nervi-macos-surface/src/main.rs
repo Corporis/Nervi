@@ -1,6 +1,8 @@
 #[cfg(target_os = "macos")]
 mod actions;
 #[cfg(target_os = "macos")]
+mod activity;
+#[cfg(target_os = "macos")]
 mod anchor;
 #[cfg(target_os = "macos")]
 mod app;

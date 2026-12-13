@@ -25,6 +25,11 @@ const DND_END: i64 = 8 * 60;
 const DND_STEP: i64 = 30;
 const DAY: i64 = 24 * 60;
 
+/// How long without input is away, for the iPhone relay, in minutes. The
+/// hub never takes less than a minute.
+const AWAY_MINUTES: i64 = 3;
+const AWAY_RANGE: std::ops::RangeInclusive<i64> = 1..=30;
+
 /// Each kind of banner: its blob key, and what Settings calls it.
 const EVENTS: [(&str, &str); 6] = [
     ("notifyTurnComplete", "Turn Complete"),
@@ -44,6 +49,7 @@ pub(super) fn notifications(
     let mut groups = vec![
         delivery(stored, theme, cx),
         events(stored, theme, cx),
+        phone(stored, theme, cx),
         quiet_hours(stored, theme, cx),
     ];
     let (producers, projects) = known(snapshot);
@@ -179,6 +185,41 @@ fn events(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Gr
     Group::new("Notify Me About")
         .rows(rows)
         .note("Turn Complete: an agent finished and waits at its prompt. Your Turn: it needs input, review or a decision. Waits on the system only color the ribbon.")
+}
+
+/// The iPhone relay: Cordis on this Mac sends these banners to an iPhone
+/// signed in to the same iCloud while nobody is at this Mac. The hub decides
+/// "away" from this Mac's lock and idle time.
+fn phone(stored: &Stored, theme: Theme, cx: &mut Context<SettingsWindow>) -> Group {
+    let on = stored.flag("notifyPhoneWhenAway", true);
+    let mut group = Group::new("iPhone").row(toggle(
+        "phone",
+        "Notify iPhone When Away",
+        on,
+        true,
+        theme,
+        cx,
+        |_, on, cx| SettingsWindow::write(cx, [("notifyPhoneWhenAway", json!(on))]),
+    ));
+    if on {
+        let minutes = stored
+            .minutes("awayAfterMinutes", AWAY_MINUTES)
+            .clamp(*AWAY_RANGE.start(), *AWAY_RANGE.end());
+        group = group.row(stepper(
+            "away-after",
+            "Away After",
+            format!("{minutes} min"),
+            (minutes > *AWAY_RANGE.start(), minutes < *AWAY_RANGE.end()),
+            theme,
+            cx,
+            move |_, up, cx| {
+                let next = (minutes + if up { 1 } else { -1 })
+                    .clamp(*AWAY_RANGE.start(), *AWAY_RANGE.end());
+                SettingsWindow::write(cx, [("awayAfterMinutes", json!(next))]);
+            },
+        ));
+    }
+    group.note("Through Cordis and your iCloud, while this Mac is locked or idle.")
 }
 
 /// A Unix time as the user's clock shows it, e.g. "3:04 PM".

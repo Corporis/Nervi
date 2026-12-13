@@ -18,6 +18,17 @@
   const baseURL = 'http://127.0.0.1:17890';
   const endpoint = baseURL + '/v1/stream?surface=cordis';
   const deliveredNotes = new Set();
+  // The phone relay: a second notification executor that the hub tells only
+  // while the person is away from this Mac; Cordis carries each to their
+  // iPhone. A page holds one stream, so the relay rides this page's executor
+  // stream (`relayInstanceId`).
+  const phoneInstance = 'cordis-phone';
+  const phoneNotes = new Set();
+  let phoneConfigured, phonePending = false, phoneBlocked = false;
+  // Wanted, and whether the open stream carries it.
+  // relayTried: whether the last connect set out to carry the relay, so a
+  // relay the hub would not take is not reconnected for on every frame.
+  let relayWanted = false, streamRelays = false, relayTried = false;
   let instance, revision = -1, stream;
   let summary = {}, current = [], machines = [], phase = 'connecting';
   let frame, preferences = model.preferences(), rawSettings = {}, settingsSignature;
@@ -168,6 +179,7 @@
   async function refreshSettings() {
     if (disposed) return;
     try {
+      relayToPhone();
       if (await readHostState() && await sendNotificationSettings()) {
         await requestPermission();
         if (phase === 'live' && !notificationStream && !notificationUpgradeBlocked && authorized) connect();
@@ -209,6 +221,31 @@
       // Consent pending or declined: the host reports the answer as notificationPermission.
     }
   }
+  // The relay's hub preferences, sent before any stream carries the relay:
+  // an instance without them would hear everything.
+  async function configureRelay(force = false) {
+    const settings = model.phonePreferences(notificationSettings(), -new Date().getTimezoneOffset());
+    const signature = JSON.stringify(settings);
+    if (force || phoneConfigured !== signature) {
+      await bridge.call('network.put', { url: `${baseURL}/v1/clients/${phoneInstance}`, body: settings });
+      phoneConfigured = signature;
+    }
+    return settings.enabled;
+  }
+  // Keep the relay current; reconnect when whether the stream should carry it changed.
+  async function relayToPhone() {
+    if (disposed || phonePending || phoneBlocked || phase !== 'live') return;
+    phonePending = true;
+    try {
+      relayWanted = await configureRelay();
+    } catch (error) {
+      // An older Cordis or hub, or a withdrawn grant: the relay stays off; this Mac still notifies.
+      relayWanted = false;
+      if (['permissionDenied', 'consentDenied'].includes(error.message)) phoneBlocked = true;
+      else console.error('Nervi: phone relay', error);
+    } finally { phonePending = false; }
+    if (relayWanted !== relayTried && !notificationUpgradeBlocked) connect();
+  }
   function ensureHub() {
     if (Date.now() - lastEnsure < 15000) return;
     lastEnsure = Date.now();
@@ -231,14 +268,32 @@
         await bridge.call('network.closeStream', { stream: previous }).catch(() => {});
       }
       if (disposed) return;
-      notificationStream = false;
-      if (authorized && !notificationUpgradeBlocked) {
+      notificationStream = false; streamRelays = false;
+      // The relay alone is reason enough to execute: this Mac's own banners
+      // stay off through its preferences while Cordis may not show them.
+      let relays = relayWanted && !phoneBlocked;
+      relayTried = relayWanted;
+      if ((authorized || relays) && !notificationUpgradeBlocked) {
         try { await configureNotifications(true); notificationStream = true; } catch (_) {}
+        if (notificationStream && relays) {
+          try { relays = await configureRelay(true); } catch (_) { relays = false; }
+        }
       }
       let opened;
-      if (notificationStream) {
+      const executor = `${endpoint}&instanceId=cordis&notifications=true`;
+      if (notificationStream && relays) {
         try {
-          opened = await bridge.call('network.stream', { url: endpoint + '&instanceId=cordis&notifications=true' });
+          opened = await bridge.call('network.stream', { url: `${executor}&relayInstanceId=${phoneInstance}` });
+          streamRelays = true;
+        } catch (error) {
+          if (error.message !== 'consentDenied' && error.message !== 'permissionDenied') throw error;
+          // The relay's URL is not granted: the phone goes without, this Mac still notifies.
+          phoneBlocked = true;
+        }
+      }
+      if (notificationStream && !opened) {
+        try {
+          opened = await bridge.call('network.stream', { url: executor });
         } catch (error) {
           if (error.message !== 'consentDenied' && error.message !== 'permissionDenied') throw error;
           notificationUpgradeBlocked = true;
@@ -295,10 +350,17 @@
       if (!acceptFrame(JSON.parse(event.payload.data))) return;
       clearTimeout(retry); retry = null; delay = 1000;
       showPhase('live');
+      // Each live frame keeps the phone relay registered: it must not wait on
+      // host settings calls, which can be slow to answer.
+      relayToPhone();
       if (notificationStream) {
         for (const note of model.takeNotifications(frame, 'cordis', deliveredNotes)) {
           const { jobId, ...notice } = note;
           bridge.call('host.notify', { ...notice, activation: jobId }).catch(() => reportNotification(note.id, false));
+        }
+        for (const note of model.takeNotifications(frame, phoneInstance, phoneNotes)) {
+          bridge.call('host.notifyDevices', { id: note.id, title: note.title, body: note.body })
+            .catch(() => reportNotification(note.id, false));
         }
       }
     } catch (error) {

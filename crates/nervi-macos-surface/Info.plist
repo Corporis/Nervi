@@ -55,6 +55,8 @@
         <string>dndEnabled</string>
         <string>dndStartMinutes</string>
         <string>dndEndMinutes</string>
+        <string>notifyPhoneWhenAway</string>
+        <string>awayAfterMinutes</string>
     </array>
     <key>CFBundleURLTypes</key>
     <array>

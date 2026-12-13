@@ -437,3 +437,15 @@ test('the group button steps through priority, status and machine', () => {
   assert.equal(model.nextGroup('machine'), 'priority');
   assert.match(model.panel(listState()).panel.toolbar.find(item => item.id === 'group').help, /group by Status/);
 });
+
+test('the phone relay hears the same kinds only while away, unless turned off', () => {
+  const relay = model.phonePreferences({ notifyFailure: false }, 60);
+  assert.equal(relay.deliverWhen, 'away');
+  assert.equal(relay.awayAfterSeconds, 180);
+  assert.equal(relay.enabled, true);
+  assert.equal(relay.failure, false);
+  assert.equal(model.phonePreferences({ awayAfterMinutes: 10 }, 0).awayAfterSeconds, 600);
+  assert.equal(model.phonePreferences({ awayAfterMinutes: -1 }, 0).awayAfterSeconds, 180);
+  assert.equal(model.phonePreferences({ notifyPhoneWhenAway: false }, 0).enabled, false);
+  assert.equal(model.phonePreferences({ notificationsPaused: true }, 0).enabled, false);
+});

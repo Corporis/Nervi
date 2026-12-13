@@ -28,6 +28,7 @@ use tray_icon::{
 };
 
 use crate::actions;
+use crate::activity;
 use crate::anchor::{initial_height, tray_anchor};
 use crate::keep_awake;
 use crate::notifications;
@@ -140,6 +141,7 @@ pub(crate) fn run() {
         notifications::configure(cx);
         follow_environment(cx);
         keep_awake::install(cx);
+        activity::install(cx);
         settings_watch::watch(cx, settings_changed);
         follow_hub(cx, store, reader);
         // The welcome coach is drawn in the panel; after it, the panel opens

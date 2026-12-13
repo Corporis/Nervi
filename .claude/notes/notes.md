@@ -1,5 +1,59 @@
 # Notes
 
+<!-- mol:note:topic:open-terminal -->
+## 2026-12-13 — Open on a terminal job never reveals its folder
+
+An agent with a local tty is reached in its terminal or not at all
+(`action::open`). Revealing its workspace in Finder looked like success and was
+the long-standing "click opens Finder" bug. Nervi.app finds the app that owns
+the tty: the nearest running app among the ancestors of the tty's processes
+(`terminal_tab::owner`). It asks only that app for the tab. When the tab cannot
+be selected (no Automation permission, or an app with no script here, such as
+an editor's terminal), it brings that app forward. Only when no owner is found
+are the running terminals asked in turn.
+
+A Codex conversation with no terminal belongs to the Codex app (in
+`ChatGPT.app`, bundle `com.openai.codex`). Its app-server daemon runs detached
+with no tty, and the rollout's `originator`/`source` don't say which app
+started it. So the hub's hook mapper sets its `openURL` to
+`codex://threads/<session id>` (`hook/build.rs::codex_thread`); the session id
+is the app's thread id.
+
+<!-- mol:note:topic:away-routing -->
+## 2026-12-13 — Notifications for when the person is away from the Mac
+
+Nervi.app reports two OS facts to its hub, `PUT /v1/activity
+{locked, idleSeconds}` (`activity.rs`): every 15 s, and at once on
+`com.apple.screenIsLocked`/`Unlocked`. The hub keeps the last report
+(`lifecycle::activity`). An instance whose preferences say
+`deliverWhen: "away"` is a target only while the person is away: the screen is
+locked, or there has been no input for `awayAfterSeconds` (default 180), with
+idle time counted on from the report. No report, or one older than 90 s, counts
+as away. Every other instance is `always`, which is the default, and is
+unchanged. `/v1/health` shows the last report as `activity`. A notification
+held because no surface delivers notifications is logged once
+("notification held").
+
+Why here: deciding who hears is notification election, which belongs to the
+hub (invariant 7). Reading the lock and idle state is an OS fact, so the
+surface reports it, the same way it reports notification authorization.
+Consumer: the Cordis plugin's relay instance `cordis-phone`. A Cordis page may
+hold only one stream, so a stream can carry a second executor instance
+(`relayInstanceId`, `RosterGuard::add_relay`). That instance has its own
+preferences, its notifications arrive on the same connection, and it leaves
+with that connection. The page sends the relay's preferences before opening
+the stream: an instance without preferences gets the hub's notify-always
+defaults. The page hands each relay notification to Cordis's
+`host.notifyDevices`. Cordis saves it as a `CordisNotice` record in the private
+iCloud database, and each iPhone's `CKQuerySubscription` shows it as a
+notification. Every hub notification is now logged as "notification routed"
+with its target.
+
+Pitfall: a debug `Nervi.app` prefers a `nervi-hub` on PATH to the one bundled
+with it. A stale `~/.cargo/bin/nervi-hub` therefore wins, and `ensure` keeps a
+running hub of the same `release`. Reinstall it with
+`cargo install --path crates/nervi-hub --locked` after changing the hub.
+
 <!-- mol:note:topic:keep-awake -->
 ## 2026-12-06 — Nervi.app keeps the Mac awake while its agents work
 
