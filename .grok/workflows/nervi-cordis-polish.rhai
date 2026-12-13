@@ -127,7 +127,7 @@ let round = 0;
 while round < cap {
     round += 1;
     phase("Scan");
-    let scan_prompt = "You are auditing /Users/roykid/work/Nervi. Use read_file and grep. Do not edit files. ";
+    let scan_prompt = "You are auditing /Users/roykid/work/Corporis/Nervi. Use read_file and grep. Do not edit files. ";
     scan_prompt += "Read these before you conclude: crates/nervi-hub/src/state/reaper.rs, crates/nervi-platform/src/pid/mod.rs, ";
     scan_prompt += "crates/nervi-hub/src/hook/build.rs, plugins/nervi/hooks/nervi.js (agentPid), ";
     scan_prompt += "surfaces/cordis/web/background.js, surfaces/cordis/web/model.js, crates/nervi-macos-surface/src/panel/list.rs. ";
@@ -214,7 +214,7 @@ while round < cap {
     }
 
     phase("Fix");
-    let fix_prompt = "Fix exactly one confirmed gap in /Users/roykid/work/Nervi. Edit the smallest set of files. ";
+    let fix_prompt = "Fix exactly one confirmed gap in /Users/roykid/work/Corporis/Nervi. Edit the smallest set of files. ";
     fix_prompt += "Add or extend a test that fails on the old behavior and passes after your change. Run that test and paste the outcome into tests. ";
     fix_prompt += "Do not commit. Do not run ./scripts/nervi.sh. Do not edit VS Code, tmux, or the website. ";
     fix_prompt += "If the gap is the reaper: record the process start time next to extensions.pid and reap when the pid is gone OR the start time no longer matches. ";
@@ -229,7 +229,7 @@ while round < cap {
     });
 
     phase("Check");
-    let check_prompt = "Check the uncommitted diff in /Users/roykid/work/Nervi with git diff. Set pass=true only if the diff addresses the gap, the named test exists, and the fixer reported a passing run. ";
+    let check_prompt = "Check the uncommitted diff in /Users/roykid/work/Corporis/Nervi with git diff. Set pass=true only if the diff addresses the gap, the named test exists, and the fixer reported a passing run. ";
     check_prompt += "Set pass=false if the diff touches unrelated surfaces, drops the EPERM-is-alive rule, or reaps on silence. Gap: ";
     check_prompt += json_encode(chosen);
     check_prompt += " Fixer result: ";
