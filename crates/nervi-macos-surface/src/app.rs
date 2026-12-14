@@ -655,6 +655,11 @@ fn apply_preferences(cx: &mut App, prefs: Preferences) {
         return;
     }
     cx.set_global(prefs);
+    // GPUI panel tests have no native menu bar, shortcuts or ribbon.
+    #[cfg(test)]
+    if cx.try_global::<Surface>().is_none() {
+        return;
+    }
     crate::shortcut::apply(cx, prefs.panel_shortcut_enabled);
     keep_awake::update(cx);
     let now = Instant::now();

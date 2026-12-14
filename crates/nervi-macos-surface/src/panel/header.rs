@@ -12,10 +12,7 @@ use super::{
     theme::Theme,
     tooltip::tip,
 };
-use crate::{
-    app::{show_settings, update_preferences},
-    preferences::GroupMode,
-};
+use crate::app::{show_settings, update_preferences};
 
 const REFRESH_PATH: &str = "/v1/refresh";
 pub(super) const CLEAR_PATH: &str = "/v1/clear";
@@ -93,19 +90,6 @@ fn metrics(running: usize, attention: usize, connection: Connection) -> (Metric,
 
 impl Panel {
     pub(super) fn header(&self, connection: Connection, theme: Theme, cx: &Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(theme.rule)
-            .child(self.toolbar(connection, theme, cx))
-            .when(self.group_picker, |header| {
-                header.child(self.group_picker(theme, cx))
-            })
-    }
-
-    fn toolbar(&self, connection: Connection, theme: Theme, cx: &Context<Self>) -> Div {
         let tally = self.snapshot.summary.tally();
         let (running, attention) = metrics(tally.running, tally.attention, connection);
         let can_request = !self.request_pending;
@@ -113,6 +97,9 @@ impl Panel {
         div()
             .flex()
             .items_center()
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(theme.rule)
             .h(px(BAR_HEIGHT))
             .pl(px(12.))
             .pr(px(10.))
@@ -159,6 +146,9 @@ impl Panel {
 
     fn group_tool(&self, theme: Theme, cx: &Context<Self>) -> Stateful<Div> {
         let mode = self.grouping.title();
+        let label = gpui::StyledText::new(mode);
+        #[cfg(all(test, target_os = "macos"))]
+        self.group_label.replace(label.layout().clone());
         let group = Tool {
             id: "group",
             icon: "group.svg",
@@ -166,46 +156,16 @@ impl Panel {
             help: "",
         };
         tool(group, theme, true)
-            .aria_value(mode)
-            .aria_expanded(self.group_picker)
-            .tooltip(tip(format!("Group by {mode}")))
-            .on_click(cx.listener(|panel, _, _, cx| {
-                panel.group_picker = !panel.group_picker;
-                cx.notify();
-            }))
-    }
-
-    fn group_picker(&self, theme: Theme, cx: &Context<Self>) -> Div {
-        div()
-            .flex()
-            .justify_end()
+            .w(px(72.))
             .gap_1()
-            .px_3()
-            .pb_2()
-            .children(GroupMode::ALL.into_iter().map(|mode| {
-                let selected = self.grouping == mode;
-                div()
-                    .id(mode.title())
-                    .role(Role::RadioButton)
-                    .aria_label(mode.title())
-                    .aria_selected(selected)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .text_size(px(11.))
-                    .child(mode.title())
-                    .when(selected, |item| item.bg(theme.selected))
-                    .when(!selected, |item| {
-                        item.hover(move |item| item.bg(theme.hover))
-                    })
-                    .focus_visible(move |item| item.bg(theme.focus))
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        update_preferences(cx, |prefs| prefs.panel_group_mode = mode);
-                        panel.group_picker = false;
-                        cx.notify();
-                    }))
+            .text_size(px(11.))
+            .child(label)
+            .aria_value(mode)
+            .tooltip(tip(format!("Group by {}", self.grouping.next().title())))
+            .on_click(cx.listener(|_, _, _, cx| {
+                update_preferences(cx, |prefs| {
+                    prefs.panel_group_mode = prefs.panel_group_mode.next();
+                });
             }))
     }
 
@@ -288,6 +248,30 @@ fn tool(spec: Tool, theme: Theme, enabled: bool) -> Stateful<Div> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn clicking_group_updates_the_label_and_saved_mode(cx: &mut gpui::TestAppContext) {
+        use crate::preferences::{GroupMode, Preferences};
+
+        cx.set_global(Preferences {
+            has_completed_first_run: true,
+            has_seen_jobs: true,
+            ..Preferences::default()
+        });
+        let (panel, cx) =
+            cx.add_window_view(|window, cx| Panel::new(Default::default(), window, cx));
+        let label = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| panel.read(cx).group_label.borrow().clone())
+        };
+        assert_eq!(label(cx).text(), "Priority");
+        for expected in [GroupMode::Status, GroupMode::Machine, GroupMode::Priority] {
+            let center = label(cx).bounds().center();
+            cx.simulate_click(center, Default::default());
+            assert_eq!(label(cx).text(), expected.title());
+            assert_eq!(Preferences::load().panel_group_mode, expected);
+        }
+    }
 
     #[test]
     fn counts_say_what_they_count_and_never_pass_stale_as_live() {

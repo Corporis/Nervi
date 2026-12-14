@@ -79,7 +79,8 @@ pub(crate) struct Panel {
     snapshot: Arc<JobsSnapshot>,
     palette: Palette,
     grouping: GroupMode,
-    group_picker: bool,
+    #[cfg(all(test, target_os = "macos"))]
+    group_label: std::cell::RefCell<gpui::TextLayout>,
     request_pending: bool,
     /// Why the last Refresh or Clear failed, until a live frame arrives.
     request_error: Option<String>,
@@ -120,7 +121,8 @@ impl Panel {
             snapshot,
             palette: prefs.status_colors,
             grouping: prefs.panel_group_mode,
-            group_picker: false,
+            #[cfg(all(test, target_os = "macos"))]
+            group_label: Default::default(),
             request_pending: false,
             request_error: None,
             message: None,
@@ -443,13 +445,9 @@ impl Panel {
         cx.stop_propagation();
     }
 
-    /// Escape closes what is open, one layer at a time: the grouping picker,
-    /// then the filter, then an expanded row, then the panel.
+    /// Escape clears the filter, collapses an expanded row, then closes the panel.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.group_picker {
-            self.group_picker = false;
-            cx.notify();
-        } else if !self.query.is_empty() {
+        if !self.query.is_empty() {
             self.query.clear();
             cx.notify();
         } else if self.expanded.take().is_some() {
