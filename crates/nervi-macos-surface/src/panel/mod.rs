@@ -79,6 +79,8 @@ pub(crate) struct Panel {
     snapshot: Arc<JobsSnapshot>,
     palette: Palette,
     grouping: GroupMode,
+    #[cfg(all(test, target_os = "macos"))]
+    group_label: std::cell::RefCell<gpui::TextLayout>,
     request_pending: bool,
     /// Why the last Refresh or Clear failed, until a live frame arrives.
     request_error: Option<String>,
@@ -119,6 +121,8 @@ impl Panel {
             snapshot,
             palette: prefs.status_colors,
             grouping: prefs.panel_group_mode,
+            #[cfg(all(test, target_os = "macos"))]
+            group_label: Default::default(),
             request_pending: false,
             request_error: None,
             message: None,

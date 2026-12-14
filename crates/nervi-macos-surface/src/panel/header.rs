@@ -146,6 +146,9 @@ impl Panel {
 
     fn group_tool(&self, theme: Theme, cx: &Context<Self>) -> Stateful<Div> {
         let mode = self.grouping.title();
+        let label = gpui::StyledText::new(mode);
+        #[cfg(all(test, target_os = "macos"))]
+        self.group_label.replace(label.layout().clone());
         let group = Tool {
             id: "group",
             icon: "group.svg",
@@ -156,7 +159,7 @@ impl Panel {
             .w(px(72.))
             .gap_1()
             .text_size(px(11.))
-            .child(mode)
+            .child(label)
             .aria_value(mode)
             .tooltip(tip(format!("Group by {}", self.grouping.next().title())))
             .on_click(cx.listener(|_, _, _, cx| {
@@ -245,6 +248,30 @@ fn tool(spec: Tool, theme: Theme, enabled: bool) -> Stateful<Div> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn clicking_group_updates_the_label_and_saved_mode(cx: &mut gpui::TestAppContext) {
+        use crate::preferences::{GroupMode, Preferences};
+
+        cx.set_global(Preferences {
+            has_completed_first_run: true,
+            has_seen_jobs: true,
+            ..Preferences::default()
+        });
+        let (panel, cx) =
+            cx.add_window_view(|window, cx| Panel::new(Default::default(), window, cx));
+        let label = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| panel.read(cx).group_label.borrow().clone())
+        };
+        assert_eq!(label(cx).text(), "Priority");
+        for expected in [GroupMode::Status, GroupMode::Machine, GroupMode::Priority] {
+            let center = label(cx).bounds().center();
+            cx.simulate_click(center, Default::default());
+            assert_eq!(label(cx).text(), expected.title());
+            assert_eq!(Preferences::load().panel_group_mode, expected);
+        }
+    }
 
     #[test]
     fn counts_say_what_they_count_and_never_pass_stale_as_live() {
