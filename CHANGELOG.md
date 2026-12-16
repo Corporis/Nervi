@@ -8,6 +8,7 @@ Nervi's release number is the Cargo workspace's `version`; see
 
 ### macOS app
 
+- Nervi needs macOS 26 or later, as Cordis does.
 - The welcome coach opens under the menu-bar icon on a fresh launch (it
   opened off the bottom-left of the screen), and its last page shows whole,
   with Done in reach, whatever the saved panel height.

@@ -10,7 +10,7 @@ readonly NERVI_BASE="http://127.0.0.1:17890"
 readonly NERVI_FIXTURE="$ROOT/fixtures/demo_snapshot.json"
 readonly NERVI_APP="$ROOT/target/Nervi.app"
 # The oldest macOS the app's icon is compiled for.
-readonly NERVI_MIN_MACOS="14.0"
+readonly NERVI_MIN_MACOS="26.0"
 
 # What the EXIT traps below clean up. Script scope on purpose: a trap fires
 # after the function that armed it has returned, and `set -u` turns a local
@@ -243,7 +243,7 @@ cask "nervi" do
   desc "Menu-bar status for your agents and long jobs"
   homepage "https://github.com/Corporis/Nervi"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: ">= :tahoe"
 
   app "Nervi.app"
 

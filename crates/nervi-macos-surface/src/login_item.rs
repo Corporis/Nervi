@@ -74,7 +74,7 @@ pub(crate) fn status(item: Item) -> LoginItem {
 /// Ask macOS to register the item, or to stop; the error is macOS's own.
 pub(crate) fn set(item: Item, on: bool) -> Result<(), String> {
     if !bundled(item) {
-        return Err("This needs Nervi.app on macOS 13 or later.".into());
+        return Err("This needs the installed Nervi.app.".into());
     }
     let service = item.service();
     // SAFETY: `register`/`unregister` act on the service just obtained and
