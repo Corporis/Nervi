@@ -1,7 +1,6 @@
-# Every job is setup, then one `scripts/check.py --job <name>`: the commit hook
-# runs the same function on a Mac, so the job here already ran before the
-# push and runs again only on demand. `scripts/test_check.py` holds this file
-# to that.
+# Every job is setup, then prek, running the hooks a commit runs: on a Mac the
+# job here already ran before the push, and runs again only on demand.
+# `scripts/test_check.py` holds this file to that.
 name: CI
 
 on:
@@ -27,8 +26,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Check
-        run: python3 scripts/check.py --job macos
+      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
       - uses: actions/upload-artifact@v7
         with:
           name: nervi-cordis-macos
@@ -47,8 +45,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      - name: Check
-        run: python scripts/check.py --job windows
+      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
       - uses: actions/upload-artifact@v7
         with:
           name: nervi-windows-x64

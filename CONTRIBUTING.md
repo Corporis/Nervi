@@ -2,10 +2,11 @@
 
 ## Set up
 
-You need macOS 14 or later, Xcode's command line tools, Rust (the version in
-`Cargo.toml`), Node and Python 3.
+You need macOS 26 or later, Xcode's command line tools, Rust (the version in
+`Cargo.toml`), Node, Python 3 and [prek](https://prek.j178.dev).
 
 ```bash
+prek install                    # the commit gate, once per clone
 python3 scripts/check.py        # everything a commit and CI run on this host
 ./scripts/nervi.sh --run        # build and open Nervi.app
 ./scripts/nervi.sh --help       # every other launcher and verify step

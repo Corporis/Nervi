@@ -16,57 +16,35 @@ def load(name: str):
 
 
 check = load("check")
-SETUP = re.compile(r"^$")  # Nothing but the gate runs in a job.
+PREK = re.compile(r"uses: j178/prek-action@[0-9a-f]{40} ")
+RUNNERS = {"macos": "darwin", "windows": "win32"}
 
 
-def workflow_runs(text: str) -> dict[str, list[str]]:
-    """Each job's `run:` commands, read line by line: no YAML library is
-    needed for a file this plain, and none is installed on every host."""
-    jobs: dict[str, list[str]] = {}
-    lines = text.splitlines()
-    in_jobs, job, index = False, None, 0
-    while index < len(lines):
-        line = lines[index]
-        if re.match(r"^jobs:\s*$", line):
-            in_jobs = True
-        elif in_jobs and (found := re.match(r"^  ([\w-]+):\s*$", line)):
-            job = found.group(1)
-            jobs[job] = []
-        elif job and (found := re.match(r"^(\s+)(?:- )?run:\s*(.*)$", line)):
-            value = found.group(2).strip()
-            if value in ("|", ">"):
-                body = []
-                while index + 1 < len(lines) and (not lines[index + 1].strip()
-                                                  or len(lines[index + 1]) - len(lines[index + 1].lstrip()) > len(found.group(1))):
-                    index += 1
-                    body.append(lines[index].strip())
-                value = "\n".join(part for part in body if part)
-            jobs[job].append(value)
-        index += 1
-    return jobs
+def workflow_jobs(text: str) -> dict[str, str]:
+    """Each job's lines: no YAML library is needed for a file this plain, and
+    none is installed on every host."""
+    jobs = text.split("\njobs:\n")[1] + "\n"
+    return dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)+)", jobs, re.M))
 
 
 class ParityTests(unittest.TestCase):
-    def test_every_ci_job_is_setup_and_one_gate_job(self):
+    def test_every_ci_job_is_setup_and_the_commit_hooks(self):
         seen = set()
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-            for name, commands in workflow_runs(path.read_text(encoding="utf-8")).items():
-                checks = []
-                for command in commands:
-                    found = re.fullmatch(r"python3? scripts/check\.py --job (\w+)", command)
-                    if found:
-                        checks.append(found.group(1))
-                    else:
-                        self.assertRegex(command, SETUP, f"{path.name} {name} runs outside the gate")
-                self.assertEqual(checks, [name], f"{path.name} {name}")
+            for name, body in workflow_jobs(path.read_text(encoding="utf-8")).items():
+                self.assertEqual(len(PREK.findall(body)), 1, f"{path.name} {name} runs prek once")
+                self.assertNotRegex(body, r"(?m)^\s+(?:- )?run:", f"{path.name} {name} runs outside the hooks")
+                self.assertNotIn("extra-args", body, f"{path.name} {name} runs every hook")
+                # The hook takes the host's default, so the runner decides the job.
+                runner = re.search(r"runs-on: (\w+)", body).group(1)
+                self.assertEqual(check.HOST_JOBS[RUNNERS[runner]], (name,), f"{path.name} {name}")
                 seen.add(name)
         self.assertEqual(seen, set(check.JOBS), "every gate job runs in CI, and only those")
 
-    def test_a_job_name_and_its_run_lines_are_read(self):
-        text = "on:\n  push:\njobs:\n  macos:\n    steps:\n      - run: python3 scripts/check.py --job macos\n" \
-               "      - name: x\n        run: |\n          echo a\n          echo b\n  linux:\n    steps: []\n"
-        self.assertEqual(workflow_runs(text), {"macos": ["python3 scripts/check.py --job macos", "echo a\necho b"],
-                                               "linux": []})
+    def test_a_job_name_and_its_lines_are_read(self):
+        text = "on:\n  push:\n\njobs:\n  macos:\n    steps:\n      - run: a\n\n  linux:\n    steps: []\n"
+        self.assertEqual(workflow_jobs(text), {"macos": "    steps:\n      - run: a\n\n",
+                                               "linux": "    steps: []\n\n"})
 
 
 if __name__ == "__main__":
