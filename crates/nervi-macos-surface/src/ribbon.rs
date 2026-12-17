@@ -196,11 +196,7 @@ impl Ribbon {
             width,
             height: self.prefs.ribbon_thickness,
             dark,
-            slot_width: if self.total > 0 || self.needs_width_frame(now, motion) {
-                ACTIVE_SLOT
-            } else {
-                width
-            },
+            slot_width: width,
             opacity: if idle { IDLE_OPACITY } else { 1. },
         }
     }
@@ -507,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn tray_stays_right_aligned_and_preserves_the_rounded_caps_and_saturated_body() {
+    fn tray_is_as_wide_as_its_strip_and_preserves_the_rounded_caps_and_saturated_body() {
         let now = Instant::now();
         let mut ribbon = Ribbon::new(now, Preferences::default());
         ribbon.total = 3;
@@ -518,7 +514,9 @@ mod tests {
         let left = right - ((frame.width - 4.) * 2.) as u32;
         let alpha = |x, y| pixels[((y * width + x) * 4 + 3) as usize];
 
-        assert_eq!(width, 240);
+        // The strip and its 2pt inset on each side: no empty slot beside it.
+        assert_eq!(width, (frame.width * 2.) as u32);
+        assert_eq!(left, 4);
         assert_eq!(alpha(left - 1, 18), 0);
         assert!(alpha(left, 18) > 200);
         assert!(alpha(right - 1, 18) > 200);
