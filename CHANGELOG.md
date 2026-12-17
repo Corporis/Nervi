@@ -50,6 +50,7 @@ Nervi's release number is the Cargo workspace's `version`; see
 ### VS Code
 
 - The Activity Bar icon is the outline of the current logo.
+- The extension needs VS Code 1.146 or later.
 
 ### tmux
 
