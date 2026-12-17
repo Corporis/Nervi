@@ -47,6 +47,10 @@ Nervi's release number is the Cargo workspace's `version`; see
 - On Windows the Claude and Codex hooks report the agent's process, not the
   Git Bash or `py` launcher that runs the hook and exits with it.
 
+### VS Code
+
+- The Activity Bar icon is the outline of the current logo.
+
 ### tmux
 
 - Hooks sit at index 87 of each hook array and leave yours alone; `prefix+q`
