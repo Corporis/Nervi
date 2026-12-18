@@ -54,6 +54,7 @@ pub struct JobsStore {
     inner: Arc<RwLock<Arc<JobsSnapshot>>>,
     instance_id: Arc<String>,
     notifications: Arc<Mutex<Vec<crate::frame::HubNotification>>>,
+    open_requests: Arc<Mutex<Vec<crate::frame::OpenRequest>>>,
     preferences: Arc<Mutex<NotificationPreferences>>,
     /// Set by [`JobsStore::retry_now`]; the reader's backoff wait ends on it.
     retry: Arc<(Mutex<bool>, Condvar)>,
@@ -79,6 +80,7 @@ impl JobsStore {
                 time::OffsetDateTime::now_utc().unix_timestamp_nanos()
             )),
             notifications: Arc::default(),
+            open_requests: Arc::default(),
             preferences: Arc::new(Mutex::new(NotificationPreferences::default())),
             retry: Arc::default(),
         }
@@ -150,6 +152,10 @@ impl JobsStore {
                     .filter(|e| e.target == *self.instance_id)
                     .cloned(),
             );
+            self.open_requests
+                .lock()
+                .unwrap()
+                .extend(frame.open_requests.iter().cloned());
             *guard = Arc::new(JobsSnapshot {
                 jobs: frame.jobs,
                 summary: frame.summary,
@@ -189,6 +195,24 @@ impl JobsStore {
     pub fn drain_notifications(&self) -> Vec<crate::frame::HubNotification> {
         std::mem::take(&mut *self.notifications.lock().unwrap())
     }
+    /// The open requests the hub handed this surface since the last call.
+    pub fn drain_open_requests(&self) -> Vec<crate::frame::OpenRequest> {
+        std::mem::take(&mut *self.open_requests.lock().unwrap())
+    }
+
+    /// Tell the hub whether this surface got to the job it was asked to open.
+    pub fn open_result(&self, id: u64, opened: bool) {
+        std::thread::spawn(move || {
+            if let Err(error) = Hub::loopback().send_json(
+                "/v1/focus/result",
+                reqwest::Method::POST,
+                &serde_json::json!({"id":id,"opened":opened}),
+            ) {
+                tracing::warn!(%error, id, opened, "open result not reported");
+            }
+        });
+    }
+
     /// Tell the hub what this delivering surface notifies for, once per change.
     ///
     /// Before the reader has attached, the hub may not be up yet; the reader

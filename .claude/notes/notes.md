@@ -533,3 +533,16 @@ No `host.menu`: grouping is a toolbar button that steps through the modes.
   app, hardened runtime + `Nervi.entitlements` with a Developer ID, DMG and a
   generated cask. A release app ranks its bundled hub first.
 - **No in-app updater**: Homebrew updates the app; `ensure` updates the hub.
+
+## Opening for a sandboxed surface (2026-12-16)
+
+Cordis is sandboxed and can bring forward only its own tabs; Nervi.app is not
+sandboxed and reaches Terminal/iTerm2 through `osascript`. So the Cordis
+plugin tries `host.focus` first and, on a miss, asks the hub
+(`POST /v1/focus {jobId}`). The hub never opens anything itself: it hands the
+job to every stream that said `opens=true` (Nervi.app) in its next frame
+(`openRequests`, filtered per connection like notifications), and that surface
+runs its own row Open and answers `POST /v1/focus/result {id, opened}`. The
+asker waits at most 4 s, because Cordis's own writes give up at 5 s and see
+only the status: 200 opened, 409 nobody could, 503 no opener attached, 404 no
+such job.

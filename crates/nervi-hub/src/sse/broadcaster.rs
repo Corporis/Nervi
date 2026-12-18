@@ -146,6 +146,7 @@ impl Broadcaster {
             .unwrap_or_else(PoisonError::into_inner)
             .evaluate_frame(&frame["jobs"], &frame["departed"], &self.roster);
         frame["notifications"] = serde_json::json!(notifications);
+        frame["openRequests"] = serde_json::json!(self.roster.take_open_requests());
         let frame: Arc<str> = Arc::from(frame.to_string());
         // No subscriber is not an error: a hub with no surface attached still
         // keeps its state, it simply has nobody to tell.

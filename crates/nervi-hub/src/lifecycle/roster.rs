@@ -14,6 +14,7 @@ use std::time::Instant;
 use crate::sse::ChangeSignal;
 
 use super::activity::{Activity, ActivityReport};
+use super::opening::Openings;
 use super::refcount::{Presence, Subscription, Watchers};
 
 /// Live surface connections and the notification preferences they sent.
@@ -30,6 +31,8 @@ struct Inner {
     preferences: HashMap<String, ClientPreferences>,
     /// The desktop surface's last report of the person at this machine.
     activity: Option<Activity>,
+    /// Open requests on their way to the connections that open for others.
+    openings: Openings,
 }
 
 impl Inner {
@@ -58,6 +61,7 @@ impl SurfaceRoster {
                 clients: HashMap::new(),
                 preferences: HashMap::new(),
                 activity: None,
+                openings: Openings::default(),
             })),
             next_id: Arc::new(AtomicU64::new(1)),
             changes,
@@ -95,6 +99,7 @@ impl SurfaceRoster {
                     surface: label.clone(),
                     instance,
                     capable,
+                    opens: false,
                     connection: id,
                 },
             );
@@ -332,6 +337,42 @@ impl SurfaceRoster {
         Some(targets)
     }
 
+    /// Ask every connection that opens jobs for others to open `job_id`:
+    /// `None` when there is none, else the request and whether one did.
+    pub fn ask_open(&self, job_id: &str) -> Option<(u64, tokio::sync::oneshot::Receiver<bool>)> {
+        let asked = {
+            let mut inner = self.lock();
+            let mut openers: Vec<u64> = inner
+                .clients
+                .iter()
+                .filter(|(id, client)| client.opens && client.connection == **id)
+                .map(|(id, _)| *id)
+                .collect();
+            if openers.is_empty() {
+                return None;
+            }
+            openers.sort_unstable();
+            inner.openings.ask(job_id, &openers)
+        };
+        self.changes.raise();
+        Some(asked)
+    }
+
+    /// An opener's word on request `id`.
+    pub fn answer_open(&self, id: u64, opened: bool) {
+        self.lock().openings.answer(id, opened);
+    }
+
+    /// The asker stopped waiting for request `id`.
+    pub fn forget_open(&self, id: u64) {
+        self.lock().openings.forget(id);
+    }
+
+    /// The open requests the next frame carries, each naming its connection.
+    pub(crate) fn take_open_requests(&self) -> Vec<serde_json::Value> {
+        self.lock().openings.take()
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -370,10 +411,19 @@ impl RosterGuard {
                 surface,
                 instance: instance.to_owned(),
                 capable: true,
+                opens: false,
                 connection: self.id,
             },
         );
         self.relays.push(id);
+    }
+
+    /// This connection opens jobs for surfaces that cannot reach them.
+    pub fn open_for_others(&mut self) {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(own) = inner.clients.get_mut(&self.id) {
+            own.opens = true;
+        }
     }
 }
 impl Drop for RosterGuard {
@@ -407,6 +457,8 @@ struct Client {
     surface: String,
     instance: String,
     capable: bool,
+    /// It opens jobs for others (`opens=true`).
+    opens: bool,
     /// The connection that delivers for it: its own id, or for a relay the
     /// connection that carries it.
     connection: u64,

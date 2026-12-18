@@ -394,6 +394,7 @@ async fn test_a_frame_carries_exactly_the_two_contract_keys() {
             "machineId",
             "machines",
             "notifications",
+            "openRequests",
             "order",
             "protocolVersion",
             "revision",
@@ -571,3 +572,75 @@ async fn test_the_surface_label_does_not_change_the_frame() {
 // ════════════════════════════════════════════════════════════════════════════
 // 5. A stream is the reference the lifecycle counts
 // ════════════════════════════════════════════════════════════════════════════
+
+/// A POST that may be refused: its status, without the body.
+async fn post_status(router: axum::Router, uri: &str, body: Value) -> StatusCode {
+    let mut request = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("test request must build");
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 54_321))));
+    router
+        .oneshot(request)
+        .await
+        .expect("router must answer every request")
+        .status()
+}
+
+#[tokio::test]
+async fn test_a_surface_that_opens_for_others_is_handed_the_job_and_settles_it() {
+    let runtime = runtime();
+    snapshot(&runtime, vec![job("a1", json!({}))]).await;
+    let address = serve(&runtime).await;
+    let mut opener = SseClient::connect(address, "?surface=macos&opens=true").await;
+    let mut watcher = SseClient::connect(address, "?surface=cordis").await;
+    opener.frame().await;
+    watcher.frame().await;
+
+    let asked = tokio::spawn(post_status(
+        runtime.router(),
+        "/v1/focus",
+        json!({ "jobId": "a1" }),
+    ));
+    let request = loop {
+        let frame = opener.frame().await;
+        if let Some(request) = array(&frame["openRequests"], "openRequests").first() {
+            break request.clone();
+        }
+    };
+    assert_eq!(request["jobId"], "a1");
+    let watched = watcher.frames_until_quiet().await;
+    assert!(
+        watched
+            .iter()
+            .all(|frame| array(&frame["openRequests"], "openRequests").is_empty()),
+        "only the opener is asked"
+    );
+    post(
+        &runtime,
+        "/v1/focus/result",
+        json!({ "id": request["id"], "opened": true }),
+    )
+    .await;
+    assert_eq!(asked.await.unwrap(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_opening_for_others_needs_a_known_job_and_an_opener() {
+    let runtime = runtime();
+    snapshot(&runtime, vec![job("a1", json!({}))]).await;
+    let address = serve(&runtime).await;
+    let _watcher = SseClient::connect(address, "?surface=cordis").await;
+    assert_eq!(
+        post_status(runtime.router(), "/v1/focus", json!({ "jobId": "gone" })).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post_status(runtime.router(), "/v1/focus", json!({ "jobId": "a1" })).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}

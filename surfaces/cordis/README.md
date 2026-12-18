@@ -41,7 +41,11 @@ that list with `panel.set` (`model.panel`), and Cordis draws it with the same
 menu component as its own host picker; the toolbar is the menu's footer, and
 presses come back as `panel` events. The footer shows two colored counts,
 running first and needs attention second. Opening a job brings
-its terminal forward and closes the list.
+its terminal forward and closes the list. Cordis reaches only its own tabs:
+an agent in a Terminal or iTerm2 tab is opened by Nervi.app instead, asked
+through the hub (`POST /v1/focus`), which hands the job to the surfaces that
+open for others and answers once one got there. Without Nervi.app running,
+such a job cannot be located from Cordis.
 
 The plugin and Nervi.app share one loopback hub. Without the companion app,
 start it with `nervi-hub ensure`.

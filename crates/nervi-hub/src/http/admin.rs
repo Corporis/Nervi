@@ -143,6 +143,66 @@ pub(super) async fn discover_machines(State(state): State<HubState>) -> (StatusC
     }
 }
 
+/// How long an asker waits for an opener. Under a sandboxed asker's own
+/// five-second limit on a write.
+const OPEN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OpenJob {
+    job_id: String,
+}
+
+/// Open a job for a surface that cannot reach it: `200` once a surface that
+/// opens for others (`opens=true`) got there, `503` when none is attached,
+/// `409` when none could.
+pub(super) async fn open_job(
+    State(state): State<HubState>,
+    Json(request): Json<OpenJob>,
+) -> (StatusCode, Json<Value>) {
+    let known = state.store().jobs_json().as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|job| job["id"].as_str() == Some(request.job_id.as_str()))
+    });
+    if !known {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error":"job not found"})),
+        );
+    }
+    let Some((id, answer)) = state.roster().ask_open(&request.job_id) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":"no surface opens jobs"})),
+        );
+    };
+    let opened = matches!(tokio::time::timeout(OPEN_WAIT, answer).await, Ok(Ok(true)));
+    state.roster().forget_open(id);
+    if opened {
+        (StatusCode::OK, Json(json!({"opened":true})))
+    } else {
+        (
+            StatusCode::CONFLICT,
+            Json(json!({"error":"no surface could open it"})),
+        )
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct OpenResult {
+    id: u64,
+    opened: bool,
+}
+
+/// An opener's word on a request it was handed.
+pub(super) async fn open_result(
+    State(state): State<HubState>,
+    Json(result): Json<OpenResult>,
+) -> Json<Value> {
+    state.roster().answer_open(result.id, result.opened);
+    Json(json!({"ok":true}))
+}
+
 #[derive(Deserialize)]
 pub(super) struct RemoteFocus {
     host: String,

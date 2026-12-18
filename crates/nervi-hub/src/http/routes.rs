@@ -122,6 +122,8 @@ pub fn router(state: HubState) -> Router {
         .route("/v1/health", get(admin::health))
         .route("/v1/jobs", get(admin::jobs))
         .route("/v1/frame", get(admin::frame))
+        .route("/v1/focus", post(admin::open_job))
+        .route("/v1/focus/result", post(admin::open_result))
         .route("/v1/focus/remote", post(admin::remote_focus))
         .route(
             "/v1/clients/{id}",

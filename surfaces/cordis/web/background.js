@@ -99,20 +99,23 @@
     listProblem = problem; report();
   }
 
-  // Where a job lives: its terminal, its workspace, or its editor. The list closes once it is there.
+  // Where a job lives: its terminal, its workspace, or its editor. A job outside Cordis — a
+  // Terminal or iTerm2 tab, which a sandboxed app cannot bring forward — is opened by a surface
+  // that can, through the hub (Nervi.app). The list closes once it is there.
   async function openJob(job) {
     const place = model.jump(job);
     const payload = {};
     if (place.target) payload.target = place.target;
     if (place.directory) payload.directory = place.directory;
     if (place.url) payload.url = place.url;
-    if (!payload.target && !payload.directory && !payload.url) {
-      say('No location available for this job');
-      return;
+    const here = payload.target || payload.directory || payload.url
+      ? (await bridge.call('host.focus', payload)).focused !== 'none'
+      : false;
+    if (here || await postHub('/v1/focus', { jobId: job.id }).then(() => true, () => false)) {
+      await bridge.call('host.dismissPanel', {});
+    } else {
+      say('Could not locate this job');
     }
-    const { focused } = await bridge.call('host.focus', payload);
-    if (focused === 'none') say('Could not locate this job');
-    else await bridge.call('host.dismissPanel', {});
   }
   function regroup(mode) {
     groupMode = mode;

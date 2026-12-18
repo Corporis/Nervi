@@ -22,6 +22,7 @@
     "http://127.0.0.1:17890/v1/clients/cordis",
     "http://127.0.0.1:17890/v1/clients/cordis-phone",
     "http://127.0.0.1:17890/v1/notifications/result",
+    "http://127.0.0.1:17890/v1/focus",
     "http://127.0.0.1:17890/v1/refresh",
     "http://127.0.0.1:17890/v1/clear"
   ],

@@ -32,7 +32,7 @@ impl<'a> Frame<'a> {
             "order":order,"summary":summary,
             "tabIndicators":crate::projection::tab_indicators(&jobs),
             "awake":crate::projection::awake(&jobs, &self.store.machine_id),
-            "machines":self.store.machines.values().collect::<Vec<_>>(),"notifications":[]})
+            "machines":self.store.machines.values().collect::<Vec<_>>(),"notifications":[],"openRequests":[]})
     }
     pub fn render(&self) -> String {
         self.value().to_string()

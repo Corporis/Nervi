@@ -396,6 +396,10 @@ pub struct Frame {
     pub departed: Vec<JobView>,
     #[serde(default)]
     pub notifications: Vec<HubNotification>,
+    /// Jobs another surface asked this one to open (only to a stream that
+    /// opens for others).
+    #[serde(default, rename = "openRequests")]
+    pub open_requests: Vec<OpenRequest>,
     #[serde(default, rename = "protocolVersion")]
     pub protocol_version: u32,
 }
@@ -516,6 +520,14 @@ pub struct HubNotification {
     pub body: String,
     pub level: String,
     pub sound: bool,
+}
+
+/// A surface that cannot reach a job asks one that can, through the hub.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenRequest {
+    pub id: u64,
+    pub job_id: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
