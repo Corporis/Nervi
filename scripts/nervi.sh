@@ -283,9 +283,9 @@ nervi_cordis_install() {
     "$bin" --install-plugin "$package" || nervi_fail "Cordis refused the package"
     echo "ok: installed $id in Cordis"
   else
-    nervi_fail "Cordis refused the update: $out"
+    nervi_fail "Cordis refused the update: $out (a sandboxed Cordis reads only folders it was given: choose this one once in Settings → Extensions → Nervi → Update…)"
   fi
-  echo "Load it with Settings → Extensions → Nervi → Reload (or restart Cordis)."
+  echo "A running Cordis reloads it by itself; installing Cordis brings this copy too."
 }
 
 nervi_inject_demo() {

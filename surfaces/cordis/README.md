@@ -1,12 +1,16 @@
 # Nervi for Cordis
 
 A web plugin with no view of its own: `manifest.json` and a background page
-in `web/` (`background.js`, with the pure logic in `model.js`), installed from
-Cordis's Settings → Extensions, or from a checkout with
-`./scripts/nervi.sh --cordis` (Cordis's own `--install-plugin` /
-`--update-plugin`). Installing or updating grants access to the declared hub
-addresses and the Nervi companion app. With Cordis open, reload the extension
-to pick up the change. Cordis can then start the bundled hub, read the ribbon
+in `web/` (`background.js`, with the pure logic in `model.js`). The Mac
+Cordis ships it: a Cordis built beside this checkout carries this folder
+(Cordis's `desktop/bundled-plugins`), and installing that Cordis installs or
+updates the plugin; it is turned off in Settings → Extensions, not
+uninstalled. Between Cordis builds, `./scripts/nervi.sh --cordis` updates it
+from the checkout (Cordis's own `--update-plugin`; a sandboxed Cordis reads
+the folder once it has been given it — the home folder at first launch, or
+this folder through Settings → Extensions → Nervi → Update…), and a running
+Cordis reloads it within two seconds. Installing or updating grants access
+to the declared hub addresses and the Nervi companion app. Cordis can then start the bundled hub, read the ribbon
 and notification preferences Nervi publishes, and report notification delivery.
 
 Notifications are the system's (Cordis's `host.notify`, shown while Cordis is
