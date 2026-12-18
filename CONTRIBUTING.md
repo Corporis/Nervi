@@ -51,3 +51,33 @@ number, which agents compare to decide whether to update it.
 
 Nervi.app does not update itself: Homebrew does (`brew upgrade --cask
 nervi`). A newer `nervi-hub` replaces an older running one when it starts.
+
+## macOS TestFlight builds
+
+Open `apple/Nervi.xcodeproj` and archive the shared Nervi scheme. The Xcode target packages the menu-bar app and the hub together. The sandboxed build supports idle-sleep prevention while the lid is open. The standalone DMG also includes the privileged helper for closed-lid operation.
+
+Edit `apple/project.yml` to change the project, then run `xcodegen generate --spec apple/project.yml` and commit the generated project. The Xcode Cloud workflow archives pushes to `master`. TestFlight distribution is manual.
+
+## Layout
+
+```
+CLAUDE.md / AGENTS.md   Agent harness (router)
+.claude/notes/          Passive agent notes
+plugins/nervi/          Marketplace hooks (Claude Node, Codex Python, Grok HTTP)
+crates/                 Rust: nervi-hub (daemon, POST /v1/hook mapper), nervi-surface-core,
+                        nervi-platform, nervi-tmux-surface,
+                        nervi-macos-surface (Nervi.app, the macOS menu-bar app),
+                        nervi-awake-helper (closed-lid helper)
+surfaces/cordis/        Cordis web plugin
+surfaces/tmux/          tmux plugin surface (TPM entry)
+testing/                Cordis model tests, plugin hook tests
+vsc-ext/                VS Code / Cursor surface (status bar + Activity Bar)
+fixtures/ · scripts/ · assets/
+```
+
+## Pictures
+
+The README's pictures are drawn by the app, off screen, over sample jobs:
+`python3 scripts/readme_media.py` (needs Pillow). It runs
+`./scripts/nervi.sh --snapshot`, which an agent can also use on its own to see
+the panel, the ribbon and Settings without opening a window.
