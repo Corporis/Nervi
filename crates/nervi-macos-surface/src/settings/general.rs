@@ -394,6 +394,15 @@ fn ribbon_size(prefs: Preferences, theme: Theme, cx: &mut Context<SettingsWindow
     let is_default = (length - DEFAULT_LENGTH).abs() < f32::EPSILON
         && (thickness - DEFAULT_THICKNESS).abs() < f32::EPSILON;
     Group::new("Ribbon Size")
+        .row(toggle(
+            "ribbon-icon",
+            "Show Nervi Icon",
+            prefs.ribbon_icon,
+            true,
+            theme,
+            cx,
+            |_, on, cx| SettingsWindow::write(cx, [("ribbonIcon", json!(on))]),
+        ))
         .row(stepper(
             "length",
             "Length",

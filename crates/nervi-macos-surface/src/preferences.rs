@@ -38,6 +38,8 @@ pub(crate) struct Preferences {
     #[serde(deserialize_with = "known_or_default")]
     pub(crate) ribbon_motion_style: RibbonMotion,
     pub(crate) ribbon_roots_only: bool,
+    /// Nervi's mark beside the ribbon in the menu bar.
+    pub(crate) ribbon_icon: bool,
     /// The welcome coach was finished or skipped (`panel::coach`).
     pub(crate) has_completed_first_run: bool,
     /// The panel has shown a job at least once: its empty state says "No
@@ -76,6 +78,7 @@ impl Default for Preferences {
             respect_system_reduce_motion: true,
             ribbon_motion_style: RibbonMotion::default(),
             ribbon_roots_only: true,
+            ribbon_icon: true,
             has_completed_first_run: false,
             has_seen_jobs: false,
             panel_shortcut_enabled: false,

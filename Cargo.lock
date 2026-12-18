@@ -3500,6 +3500,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-service-management",
  "objc2-user-notifications",
+ "png",
  "serde",
  "serde_json",
  "time",

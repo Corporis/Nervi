@@ -23,6 +23,11 @@ const SHIMMER_PERIOD: f32 = 1.8;
 const MAX_BLEND: f32 = 0.045;
 const NEIGHBOR_BLEND: f32 = 0.28;
 const IDLE_OPACITY: f32 = 0.55;
+/// Nervi's mark, left of the strip: the logo whole, 18 pt square, in one
+/// colour like the menu bar's own icons, then a gap.
+const MARK: &[u8] = include_bytes!("../assets/menu-icon.png");
+const MARK_SLOT: f32 = 18.;
+const MARK_GAP: f32 = 4.;
 
 pub(crate) struct Ribbon {
     prefs: Preferences,
@@ -198,6 +203,7 @@ impl Ribbon {
             dark,
             slot_width: width,
             opacity: if idle { IDLE_OPACITY } else { 1. },
+            mark: self.prefs.ribbon_icon,
         }
     }
 }
@@ -301,13 +307,63 @@ pub(crate) struct RibbonFrame {
     slot_width: f32,
     opacity: f32,
     dark: bool,
+    /// Nervi's mark stands left of the strip.
+    mark: bool,
+}
+
+/// The mark's coverage, one byte a pixel, read once; empty if it cannot be.
+fn mark_alpha() -> &'static (Vec<u8>, u32, u32) {
+    static ALPHA: std::sync::OnceLock<(Vec<u8>, u32, u32)> = std::sync::OnceLock::new();
+    ALPHA.get_or_init(|| {
+        let read = || -> Result<(Vec<u8>, u32, u32), png::DecodingError> {
+            let mut decoder = png::Decoder::new(std::io::Cursor::new(MARK));
+            decoder.set_transformations(png::Transformations::ALPHA | png::Transformations::EXPAND);
+            let mut reader = decoder.read_info()?;
+            let mut buf = vec![0; reader.output_buffer_size().unwrap_or_default()];
+            let info = reader.next_frame(&mut buf)?;
+            let channels = info.color_type.samples();
+            let alpha = buf[..info.buffer_size()]
+                .chunks(channels)
+                .map(|p| p[channels - 1])
+                .collect();
+            Ok((alpha, info.width, info.height))
+        };
+        read().unwrap_or_else(|error| {
+            tracing::error!(%error, "cannot read the menu bar mark");
+            (Vec::new(), 0, 0)
+        })
+    })
+}
+
+/// The mark as a PNG in the menu bar's text colour, for the Settings preview.
+fn mark_png(dark: bool) -> std::sync::Arc<gpui::Image> {
+    let (alpha, width, height) = mark_alpha();
+    let ink = if dark { WHITE } else { BLACK };
+    let pixels: Vec<u8> = alpha
+        .iter()
+        .flat_map(|&a| [ink.r, ink.g, ink.b, a])
+        .collect();
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, *width, *height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        if let Ok(mut writer) = encoder.write_header() {
+            let _ = writer.write_image_data(&pixels);
+        }
+    }
+    std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes))
 }
 
 impl RibbonFrame {
     /// The static Settings sample uses the same weighted stops and dimensions
     /// as the tray, without keeping an animation timer or image cache alive.
     pub(crate) fn preview(self) -> impl gpui::IntoElement {
-        use gpui::{ParentElement, Styled, div, linear_color_stop, linear_gradient, px, rgb};
+        use gpui::{
+            ParentElement, Styled, div, img, linear_color_stop, linear_gradient,
+            prelude::FluentBuilder, px, rgb,
+        };
+        let (mark, dark) = (self.mark, self.dark);
         let width = self.width - 4.;
         let stop = |color: Rgb, at| {
             linear_color_stop(rgb(u32::from_be_bytes([0, color.r, color.g, color.b])), at)
@@ -331,7 +387,14 @@ impl RibbonFrame {
             }
             strip = strip.child(segment);
         }
-        strip
+        div()
+            .flex()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .when(mark, |row| {
+                row.child(img(mark_png(dark)).size(px(MARK_SLOT)))
+            })
+            .child(strip)
     }
 
     #[cfg(windows)]
@@ -344,6 +407,8 @@ impl RibbonFrame {
             stops: self.stops.clone(),
             dark: self.dark,
             opacity: self.opacity,
+            // Explorer's slot is square: the strip alone.
+            mark: false,
         };
         let (rgba, width, height) = icon.raster();
         Icon::from_rgba(rgba, width, height)
@@ -358,7 +423,12 @@ impl RibbonFrame {
     pub(crate) fn raster(&self) -> (Vec<u8>, u32, u32) {
         const SCALE: f32 = 2.;
         // tray-icon maps the image's height to 18 logical points.
-        let canvas_width = (self.slot_width * SCALE).ceil() as u32;
+        let mark_width = if self.mark {
+            ((MARK_SLOT + MARK_GAP) * SCALE) as u32
+        } else {
+            0
+        };
+        let canvas_width = (self.slot_width * SCALE).ceil() as u32 + mark_width;
         let canvas_height = (18. * SCALE) as u32;
         let strip_width = ((self.width - 4.) * SCALE).round() as u32;
         let right = canvas_width - (2. * SCALE) as u32;
@@ -386,6 +456,20 @@ impl RibbonFrame {
                 let alpha = (self.opacity * coverage * 255.).round() as u8;
                 let index = ((y * canvas_width + right - strip_width + column) * 4) as usize;
                 pixels[index..index + 4].copy_from_slice(&[color.r, color.g, color.b, alpha]);
+            }
+        }
+        if self.mark {
+            let (alpha, width, height) = mark_alpha();
+            let top = canvas_height.saturating_sub(*height) / 2;
+            for y in 0..(*height).min(canvas_height) {
+                for x in 0..(*width).min(mark_width) {
+                    let a = alpha[(y * width + x) as usize];
+                    if a > 0 {
+                        let index = (((top + y) * canvas_width + x) * 4) as usize;
+                        pixels[index..index + 4]
+                            .copy_from_slice(&[stroke.r, stroke.g, stroke.b, a]);
+                    }
+                }
             }
         }
         (pixels, canvas_width, canvas_height)
@@ -505,7 +589,11 @@ mod tests {
     #[test]
     fn tray_is_as_wide_as_its_strip_and_preserves_the_rounded_caps_and_saturated_body() {
         let now = Instant::now();
-        let mut ribbon = Ribbon::new(now, Preferences::default());
+        let prefs = Preferences {
+            ribbon_icon: false,
+            ..Preferences::default()
+        };
+        let mut ribbon = Ribbon::new(now, prefs);
         ribbon.total = 3;
         ribbon.runs = weighted_runs(&[(StatusClass::Running, 3)]);
         let frame = ribbon.frame(now, false, false);
@@ -531,5 +619,28 @@ mod tests {
         );
         assert_eq!(ribbon.width(now, true), 35.);
         assert_eq!(ribbon.width(now + WIDTH_TRANSITION, true), frame.width);
+    }
+
+    #[test]
+    fn the_mark_stands_left_of_the_strip_in_the_menu_bar_s_ink() {
+        let now = Instant::now();
+        let mut ribbon = Ribbon::new(now, Preferences::default());
+        ribbon.total = 3;
+        ribbon.runs = weighted_runs(&[(StatusClass::Running, 3)]);
+        let frame = ribbon.frame(now, true, false);
+        let (pixels, width, height) = frame.raster();
+        // The strip's slot, and 22 pt more for the mark and its gap.
+        assert_eq!(width, (frame.width * 2.) as u32 + 44);
+        let (alpha, mark_width, mark_height) = mark_alpha();
+        assert_eq!((*mark_width, *mark_height, height), (36, 36, 36));
+        // Wherever the mark covers, the pixel is the dark menu bar's white.
+        let covered = (0..36 * 36)
+            .find(|&i| alpha[i] > 200)
+            .expect("the mark covers something");
+        let (x, y) = (covered as u32 % 36, covered as u32 / 36);
+        let at = ((y * width + x) * 4) as usize;
+        assert_eq!(&pixels[at..at + 3], &[WHITE.r, WHITE.g, WHITE.b]);
+        // Nothing of the mark in its gap.
+        assert!((0..height).all(|y| pixels[((y * width + 37) * 4 + 3) as usize] == 0));
     }
 }
