@@ -197,6 +197,14 @@
     const prompt = typeof job?.extensions?.lastPrompt === 'string' ? job.extensions.lastPrompt : '';
     return { target, directory, url, prompt };
   }
+  // A notice for the phone carries its job's terminal, as host.focus names one,
+  // so a tap there opens that terminal; a job with none opens Cordis.
+  function deviceNotice(note, jobs) {
+    const job = (Array.isArray(jobs) ? jobs : []).find(item => item?.id === note.jobId);
+    const { target } = jump(job);
+    const notice = { id: note.id, title: note.title, body: note.body };
+    return target && target.terminal.startsWith('/dev/') ? { ...notice, target } : notice;
+  }
   function tabIndicators(frame, palette = colors) {
     return (frame.tabIndicators || []).flatMap(item => {
       const index = order.indexOf(item.status);
@@ -493,7 +501,7 @@
       symbol: live ? 'tray' : 'bolt.horizontal.circle' };
     return { panel: { toolbar, rows, empty }, presses };
   }
-  const api = { order, labels, colors, shown, groupModes, classify, jobs, sections, tallies, taskTree, status, preferences, notificationPreferences, phonePreferences, activity, isStatusPhrase, jump, tabIndicators, panel, nextGroup, settingsProblem, copyText, takeNotifications, groupingPreference, notificationMemory };
+  const api = { order, labels, colors, shown, groupModes, classify, jobs, sections, tallies, taskTree, status, preferences, notificationPreferences, phonePreferences, activity, isStatusPhrase, jump, deviceNotice, tabIndicators, panel, nextGroup, settingsProblem, copyText, takeNotifications, groupingPreference, notificationMemory };
   root.NerviModel = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

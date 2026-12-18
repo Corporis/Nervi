@@ -362,7 +362,7 @@
           bridge.call('host.notify', { ...notice, activation: jobId }).catch(() => reportNotification(note.id, false));
         }
         for (const note of model.takeNotifications(frame, phoneInstance, phoneNotes)) {
-          bridge.call('host.notifyDevices', { id: note.id, title: note.title, body: note.body })
+          bridge.call('host.notifyDevices', model.deviceNotice(note, current))
             .catch(() => reportNotification(note.id, false));
         }
       }
