@@ -162,8 +162,7 @@ struct PanelState<'a> {
     dark: bool,
     jobs: &'a Arc<JobsSnapshot>,
     expanded: Option<&'static str>,
-    /// The first run: the coach replaces the list.
-    first_run: bool,
+    preferences: Preferences,
 }
 
 /// The panel in each state worth a picture.
@@ -174,20 +173,35 @@ fn panels(cx: &mut HeadlessAppContext, out: &Path, all: &Arc<JobsSnapshot>) {
         ..(**all).clone()
     });
     let empty = sample(0).0;
-    let state = |name, dark, jobs, expanded, first_run| PanelState {
+    let state = |name, dark, jobs, expanded| PanelState {
         name,
         dark,
         jobs,
         expanded,
-        first_run,
+        preferences: shown,
     };
     let states = [
-        state("panel-dark", true, all, None, false),
-        state("panel-light", false, all, None, false),
-        state("panel-expanded-dark", true, all, Some(EXPANDED), false),
-        state("panel-empty-dark", true, &empty, None, false),
-        state("panel-offline-dark", true, &offline, None, false),
-        state("panel-coach-dark", true, &empty, None, true),
+        state("panel-dark", true, all, None),
+        state("panel-light", false, all, None),
+        state("panel-expanded-dark", true, all, Some(EXPANDED)),
+        state("panel-expanded-light", false, all, Some(EXPANDED)),
+        state("panel-empty-dark", true, &empty, None),
+        state("panel-offline-dark", true, &offline, None),
+        PanelState {
+            preferences: Preferences {
+                has_completed_first_run: false,
+                ..shown
+            },
+            ..state("panel-coach-dark", true, &empty, None)
+        },
+        PanelState {
+            preferences: Preferences {
+                panel_width: PANEL_WIDTH_RANGE.0,
+                panel_columns: [true; 4],
+                ..shown
+            },
+            ..state("panel-narrow-dark", true, all, None)
+        },
     ];
     let paired: Vec<_> = RIBBON_COUNTS
         .into_iter()
@@ -203,7 +217,7 @@ fn panels(cx: &mut HeadlessAppContext, out: &Path, all: &Arc<JobsSnapshot>) {
         dark,
         jobs,
         expanded,
-        first_run,
+        preferences,
     } in
         states.into_iter().chain(
             paired
@@ -214,16 +228,13 @@ fn panels(cx: &mut HeadlessAppContext, out: &Path, all: &Arc<JobsSnapshot>) {
                     dark: true,
                     jobs,
                     expanded: None,
-                    first_run: false,
+                    preferences: shown,
                 }),
         )
     {
         cx.update(|cx| {
             cx.set_global(Appearance(dark));
-            cx.set_global(Preferences {
-                has_completed_first_run: !first_run,
-                ..prefs()
-            });
+            cx.set_global(preferences);
         });
         // First as tall as a panel may be, to fit; then at the fitted height.
         let tall = open_panel(cx, jobs, PANEL_HEIGHT_RANGE.1, expanded);
@@ -233,6 +244,7 @@ fn panels(cx: &mut HeadlessAppContext, out: &Path, all: &Arc<JobsSnapshot>) {
         let window = open_panel(cx, jobs, height, expanded);
         save(cx, window, out, name);
     }
+    cx.update(|cx| cx.set_global(shown));
 }
 
 fn open_panel(
@@ -257,12 +269,12 @@ fn open_panel(
     window
 }
 
-/// Every Settings page dark, and General light.
+/// Every Settings page dark, plus General and Appearance light.
 fn settings_pages(cx: &mut HeadlessAppContext, out: &Path, protocol: u32) {
     let pages = Section::ALL
         .into_iter()
         .map(|section| (section, true))
-        .chain([(Section::General, false)]);
+        .chain([(Section::General, false), (Section::Appearance, false)]);
     for (section, dark) in pages {
         cx.update(|cx| cx.set_global(Appearance(dark)));
         let bounds = size(px(settings::SIZE.0), px(settings::SIZE.1));

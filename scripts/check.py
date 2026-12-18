@@ -1,8 +1,9 @@
 """Nervi's checks: one function per CI job, and the commit runs its host's.
 
-A CI job (`.github/workflows/ci.yml`) is setup, then `scripts/check.py --job
-<name>`, and nothing else; `scripts/test_check.py` holds it to that. The
-pre-commit hook runs the job this host can (`macos` on a Mac).
+prek runs this file as a hook (`.pre-commit-config.yaml`), on a commit and in
+CI alike; a CI job (`.github/workflows/ci.yml`) is setup, then prek, and
+nothing else; `scripts/test_check.py` holds it to that. With no `--job` it runs
+the job this host can (`macos` on a Mac).
 """
 import argparse
 from pathlib import Path

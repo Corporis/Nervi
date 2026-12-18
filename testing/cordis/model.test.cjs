@@ -314,6 +314,19 @@ test('a click target keeps the terminal, workspace and prompt the hub already na
   assert.equal(model.jump({}).target, null);
   assert.equal(model.jump({}).directory, '');
 });
+test('a phone notice carries its job\'s terminal, and nothing for a job without one', () => {
+  const note = { id: 'n-1', title: 'Needs you', body: 'Allow Bash?', jobId: 'job-1', sound: true };
+  const terminal = { host: 'arrhenius', terminal: '/dev/pts/3' };
+  const jobs = [{ id: 'job-1', extensions: { terminal } }, { id: 'job-2' }];
+  assert.deepEqual(model.deviceNotice(note, jobs),
+    { id: 'n-1', title: 'Needs you', body: 'Allow Bash?', target: terminal });
+  assert.deepEqual(model.deviceNotice({ ...note, jobId: 'job-2' }, jobs),
+    { id: 'n-1', title: 'Needs you', body: 'Allow Bash?' });
+  assert.deepEqual(model.deviceNotice({ ...note, jobId: 'gone' }, jobs),
+    { id: 'n-1', title: 'Needs you', body: 'Allow Bash?' });
+  const bare = [{ id: 'job-1', extensions: { terminal: { host: 'arrhenius', terminal: 'pts/3' } } }];
+  assert.equal(model.deviceNotice(note, bare).target, undefined);
+});
 test('tab marks translate hub-selected states without classifying or deduplicating jobs', () => {
   const target = {host:'studio',terminal:'/dev/ttys001'};
   assert.deepEqual(model.tabIndicators({tabIndicators:[{target,status:'attention',label:'Needs you'}]}),
@@ -436,4 +449,16 @@ test('the group button steps through priority, status and machine', () => {
   assert.equal(model.nextGroup('status'), 'machine');
   assert.equal(model.nextGroup('machine'), 'priority');
   assert.match(model.panel(listState()).panel.toolbar.find(item => item.id === 'group').help, /group by Status/);
+});
+
+test('the phone relay hears the same kinds only while away, unless turned off', () => {
+  const relay = model.phonePreferences({ notifyFailure: false }, 60);
+  assert.equal(relay.deliverWhen, 'away');
+  assert.equal(relay.awayAfterSeconds, 180);
+  assert.equal(relay.enabled, true);
+  assert.equal(relay.failure, false);
+  assert.equal(model.phonePreferences({ awayAfterMinutes: 10 }, 0).awayAfterSeconds, 600);
+  assert.equal(model.phonePreferences({ awayAfterMinutes: -1 }, 0).awayAfterSeconds, 180);
+  assert.equal(model.phonePreferences({ notifyPhoneWhenAway: false }, 0).enabled, false);
+  assert.equal(model.phonePreferences({ notificationsPaused: true }, 0).enabled, false);
 });

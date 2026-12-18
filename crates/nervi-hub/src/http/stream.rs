@@ -65,8 +65,16 @@ struct SurfaceQuery {
     local_only: bool,
     #[serde(rename = "instanceId")]
     instance: Option<String>,
+    /// A second executor instance this connection delivers for
+    /// (`RosterGuard::add_relay`).
+    #[serde(rename = "relayInstanceId")]
+    relay: Option<String>,
     #[serde(default)]
     notifications: bool,
+    /// This connection opens jobs for surfaces that cannot reach them
+    /// (`RosterGuard::open_for_others`).
+    #[serde(default)]
+    opens: bool,
 }
 
 async fn stream(
@@ -74,11 +82,23 @@ async fn stream(
     Query(query): Query<SurfaceQuery>,
 ) -> Sse<KeepAliveStream<FrameStream>> {
     let label = query.surface.as_deref().unwrap_or("anonymous");
-    let presence = state.roster.subscribe_client(
+    let mut presence = state.roster.subscribe_client(
         label,
         query.instance.as_deref().unwrap_or(""),
         query.notifications && !query.local_only,
     );
+    if let Some(relay) = query
+        .relay
+        .as_deref()
+        .map(str::trim)
+        .filter(|relay| !relay.is_empty() && query.notifications && !query.local_only)
+        .filter(|relay| Some(*relay) != query.instance.as_deref())
+    {
+        presence.add_relay(relay);
+    }
+    if query.opens && !query.local_only {
+        presence.open_for_others();
+    }
     let connection = presence.connection_id();
     tracing::info!(surface = label, "surface attached");
 
@@ -162,8 +182,10 @@ impl Stream for FrameStream {
 
 fn local_frame(frame: Arc<str>, local_only: bool, connection: u64) -> Arc<str> {
     let mut value: serde_json::Value = serde_json::from_str(&frame).expect("hub frame");
-    if let Some(events) = value["notifications"].as_array_mut() {
-        events.retain(|e| e["connectionId"].as_u64() == Some(connection));
+    for targeted in ["notifications", "openRequests"] {
+        if let Some(events) = value[targeted].as_array_mut() {
+            events.retain(|e| e["connectionId"].as_u64() == Some(connection));
+        }
     }
     if !local_only {
         return Arc::from(value.to_string());
@@ -184,6 +206,7 @@ fn local_frame(frame: Arc<str>, local_only: bool, connection: u64) -> Arc<str> {
     );
     value["machines"] = serde_json::json!([]);
     value["notifications"] = serde_json::json!([]);
+    value["openRequests"] = serde_json::json!([]);
     value["departed"] = serde_json::json!([]);
     Arc::from(value.to_string())
 }

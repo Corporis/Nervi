@@ -1,6 +1,6 @@
 use nervi_hub::{
-    lifecycle::SurfaceRoster, lifecycle::roster::ClientPreferences, notification::Notifications,
-    projection::project_json, sse::ChangeSignal,
+    lifecycle::ActivityReport, lifecycle::SurfaceRoster, lifecycle::roster::ClientPreferences,
+    notification::Notifications, projection::project_json, sse::ChangeSignal,
 };
 use serde_json::json;
 fn preferences(enabled: bool) -> ClientPreferences {
@@ -246,4 +246,134 @@ fn old_launches_preferences_are_let_go_but_live_and_new_ones_stay() {
         policy.evaluate(&ask("required"), &roster).is_empty(),
         "both kept their own switch off rather than falling back to on"
     );
+}
+
+fn away_only() -> ClientPreferences {
+    serde_json::from_value(json!({"enabled":true,"deliverWhen":"away","awayAfterSeconds":180}))
+        .unwrap()
+}
+fn activity(locked: bool, idle_seconds: f64) -> ActivityReport {
+    serde_json::from_value(json!({"locked":locked,"idleSeconds":idle_seconds})).unwrap()
+}
+fn targets_of(events: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    events.iter().map(|event| event["target"].clone()).collect()
+}
+/// A Mac banner instance and a phone relay that hears only while away.
+fn mac_and_phone() -> (SurfaceRoster, Vec<nervi_hub::lifecycle::RosterGuard>) {
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    roster.configure_client("mac".into(), preferences(true));
+    roster.configure_client("phone".into(), away_only());
+    let guards = vec![
+        roster.subscribe_client("macos", "mac", true),
+        roster.subscribe_client("cordis", "phone", true),
+    ];
+    (roster, guards)
+}
+
+#[test]
+fn an_away_instance_is_silent_while_the_person_is_at_the_machine() {
+    let (roster, _guards) = mac_and_phone();
+    let now = std::time::Instant::now();
+    roster.report_activity(activity(false, 3.0), now);
+    let events =
+        Notifications::default().evaluate_frame_at(&ask("required"), &json!([]), &roster, now);
+    assert_eq!(targets_of(&events), [json!("mac")]);
+}
+
+#[test]
+fn an_away_instance_hears_once_the_screen_locks_or_input_stops() {
+    let now = std::time::Instant::now();
+    for report in [activity(true, 0.0), activity(false, 200.0)] {
+        let (roster, _guards) = mac_and_phone();
+        roster.report_activity(report, now);
+        let events =
+            Notifications::default().evaluate_frame_at(&ask("required"), &json!([]), &roster, now);
+        assert_eq!(
+            targets_of(&events),
+            [json!("mac"), json!("phone")],
+            "{report:?}"
+        );
+    }
+}
+
+#[test]
+fn with_no_fresh_activity_report_an_away_instance_hears() {
+    let now = std::time::Instant::now();
+    let (roster, _guards) = mac_and_phone();
+    let events =
+        Notifications::default().evaluate_frame_at(&ask("required"), &json!([]), &roster, now);
+    assert_eq!(
+        targets_of(&events),
+        [json!("mac"), json!("phone")],
+        "never reported"
+    );
+
+    let (roster, _guards) = mac_and_phone();
+    roster.report_activity(activity(false, 0.0), now);
+    let later = now + std::time::Duration::from_secs(120);
+    let events =
+        Notifications::default().evaluate_frame_at(&ask("required"), &json!([]), &roster, later);
+    assert_eq!(
+        targets_of(&events),
+        [json!("mac"), json!("phone")],
+        "stale report"
+    );
+}
+
+#[test]
+fn a_relay_instance_rides_its_connection_and_leaves_with_it() {
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    roster.configure_client("cordis".into(), preferences(false));
+    roster.configure_client("cordis-phone".into(), away_only());
+    let mut guard = roster.subscribe_client("cordis", "cordis", true);
+    guard.add_relay("cordis-phone");
+    let connection = guard.connection_id();
+    assert_eq!(
+        roster.watchers(),
+        1,
+        "one connection, however many instances"
+    );
+
+    let now = std::time::Instant::now();
+    roster.report_activity(activity(true, 0.0), now);
+    let events =
+        Notifications::default().evaluate_frame_at(&ask("required"), &json!([]), &roster, now);
+    assert_eq!(targets_of(&events), [json!("cordis-phone")]);
+    assert_eq!(
+        events[0]["connectionId"], connection,
+        "delivered on the connection that carries it"
+    );
+
+    drop(guard);
+    let events =
+        Notifications::default().evaluate_frame_at(&ask("required"), &json!([]), &roster, now);
+    assert!(events.is_empty(), "the relay left with its connection");
+}
+
+#[test]
+fn an_ask_still_waiting_reaches_an_away_instance_once_the_person_leaves() {
+    let (roster, _guards) = mac_and_phone();
+    let mut notifications = Notifications::default();
+    let now = std::time::Instant::now();
+    roster.report_activity(activity(false, 3.0), now);
+    let events = notifications.evaluate_frame_at(&ask("required"), &json!([]), &roster, now);
+    assert_eq!(targets_of(&events), [json!("mac")]);
+
+    // Ten minutes on, past the 120-second window, the screen locks.
+    let later = now + std::time::Duration::from_secs(600);
+    roster.report_activity(activity(false, 3.0), later);
+    let here = notifications.evaluate_frame_at(&ask("required"), &json!([]), &roster, later);
+    assert!(here.is_empty(), "still here: nobody is told again");
+    roster.report_activity(activity(true, 0.0), later);
+    let gone = notifications.evaluate_frame_at(&ask("required"), &json!([]), &roster, later);
+    assert_eq!(targets_of(&gone), [json!("phone")], "only the phone, once");
+    let again = notifications.evaluate_frame_at(&ask("required"), &json!([]), &roster, later);
+    assert!(again.is_empty());
+
+    // Answered, then asked again while away: a new ask for both.
+    notifications.evaluate_frame_at(&json!([]), &json!([]), &roster, later);
+    let past = later + std::time::Duration::from_secs(200);
+    roster.report_activity(activity(true, 0.0), past);
+    let asked = notifications.evaluate_frame_at(&ask("required"), &json!([]), &roster, past);
+    assert_eq!(targets_of(&asked), [json!("mac"), json!("phone")]);
 }

@@ -55,8 +55,9 @@ use crate::{
 
 const MONOSPACE: &str = if cfg!(windows) { "Consolas" } else { "Menlo" };
 pub(crate) const PANEL_TITLE: &str = "Nervi";
-pub(crate) const COMPACT_START_HEIGHT: f32 = 92.;
-const RESIZE_FOOTER_HEIGHT: f32 = 13.;
+pub(crate) const COMPACT_START_HEIGHT: f32 =
+    header::BAR_HEIGHT + row::ROW_HEIGHT + RESIZE_FOOTER_HEIGHT + 2.;
+const RESIZE_FOOTER_HEIGHT: f32 = 34.;
 /// The tick while something on screen counts seconds.
 const AGE_REFRESH: Duration = Duration::from_secs(1);
 /// The longest the panel goes without a redraw.
@@ -79,8 +80,7 @@ pub(crate) struct Panel {
     snapshot: Arc<JobsSnapshot>,
     palette: Palette,
     grouping: GroupMode,
-    #[cfg(all(test, target_os = "macos"))]
-    group_label: std::cell::RefCell<gpui::TextLayout>,
+    group_picker: bool,
     request_pending: bool,
     /// Why the last Refresh or Clear failed, until a live frame arrives.
     request_error: Option<String>,
@@ -121,8 +121,7 @@ impl Panel {
             snapshot,
             palette: prefs.status_colors,
             grouping: prefs.panel_group_mode,
-            #[cfg(all(test, target_os = "macos"))]
-            group_label: Default::default(),
+            group_picker: false,
             request_pending: false,
             request_error: None,
             message: None,
@@ -445,9 +444,13 @@ impl Panel {
         cx.stop_propagation();
     }
 
-    /// Escape clears the filter, collapses an expanded row, then closes the panel.
+    /// Escape closes what is open, one layer at a time: the grouping picker,
+    /// then the filter, then an expanded row, then the panel.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.query.is_empty() {
+        if self.group_picker {
+            self.group_picker = false;
+            cx.notify();
+        } else if !self.query.is_empty() {
             self.query.clear();
             cx.notify();
         } else if self.expanded.take().is_some() {
@@ -617,7 +620,7 @@ impl Render for Panel {
         };
         let fit = self.fit_listener(native, items.len().max(1), prefs, coaching);
         let column = if coaching {
-            column().child(self.coach(theme, cx))
+            column().pb(px(13.)).child(self.coach(theme, cx))
         } else {
             column()
                 .child(self.header(connection, theme, cx))
@@ -640,6 +643,9 @@ impl Render for Panel {
             .text_size(px(13.))
             .line_height(px(17.))
             .child(column.on_children_prepainted(fit))
+            .when(!coaching, |panel| {
+                panel.child(self.footer(connection, theme))
+            })
             .child(self.grip(theme, cx))
     }
 }

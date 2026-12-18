@@ -1,6 +1,11 @@
-//! Bringing an agent's terminal tab forward: Terminal.app or iTerm2 by its
-//! tty, else Ghostty (1.3 or later) by its folder, whichever is running and
-//! has it.
+//! Bringing an agent's terminal tab forward.
+//!
+//! The app that owns the tty is found first: the nearest running app among
+//! the ancestors of the tty's processes. Only that app is asked for the tab —
+//! Terminal.app or iTerm2 by the tty, Ghostty (1.3 or later) by its folder —
+//! and when it cannot pick the tab (no Automation permission, or an app with
+//! no script here, such as an editor's terminal) the app itself is brought
+//! forward. Only when no owner is found are the running terminals asked in turn.
 //!
 //! The script runs in `osascript`, a child of this app, so it can run off
 //! the main thread with a time limit, and the Automation prompt still names
@@ -17,7 +22,11 @@ use std::{
 };
 
 use nervi_surface_core::open::TerminalTab;
-use objc2_app_kit::NSWorkspace;
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
+    NSWorkspace,
+};
 
 /// How long a script may run: long enough to answer the Automation prompt.
 const SCRIPT_LIMIT: Duration = Duration::from_secs(60);
@@ -102,21 +111,105 @@ end run"#,
     },
 ];
 
-/// `true` when a running terminal brought `tab` forward.
+/// How far up a process's parents the owning app is looked for.
+const MAX_ANCESTORS: usize = 64;
+const PS: &str = "/bin/ps";
+
+/// `true` when the agent's terminal — its tab, or at least its app — came
+/// forward.
 pub(crate) fn focus(tab: &TerminalTab) -> bool {
+    if let Some(app) = owner(&tab.device) {
+        let id = app
+            .bundleIdentifier()
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        if let Some(terminal) = TERMINALS.iter().find(|terminal| terminal.bundle_id == id)
+            && select(terminal, tab)
+        {
+            return true;
+        }
+        let activated = app.activateWithOptions(NSApplicationActivationOptions::empty());
+        tracing::info!(
+            app = id,
+            activated,
+            device = tab.device,
+            "brought the agent's app forward"
+        );
+        return activated;
+    }
     let running = running_bundle_ids();
     TERMINALS
         .iter()
         // Only a running app: naming one that is not installed makes
         // AppleScript ask the user where it is.
         .filter(|terminal| running.iter().any(|id| id == terminal.bundle_id))
-        .any(|terminal| match terminal.key {
-            Key::Device => run(terminal, &tab.device),
-            Key::Workspace => tab
-                .workspace
-                .as_deref()
-                .is_some_and(|workspace| run(terminal, workspace)),
+        .any(|terminal| select(terminal, tab))
+}
+
+fn select(terminal: &Terminal, tab: &TerminalTab) -> bool {
+    match terminal.key {
+        Key::Device => run(terminal, &tab.device),
+        Key::Workspace => tab
+            .workspace
+            .as_deref()
+            .is_some_and(|workspace| run(terminal, workspace)),
+    }
+}
+
+/// The running app that owns `device`, a `/dev/ttys004`.
+fn owner(device: &str) -> Option<Retained<NSRunningApplication>> {
+    let output = Command::new(PS)
+        .args(["-A", "-o", "pid=,ppid=,tty="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let table = processes(&String::from_utf8_lossy(&output.stdout));
+    // A Dock app, not one of its helpers (an editor's `Code Helper`, say):
+    // only the app itself comes forward when activated.
+    let app = |pid: i32| {
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid).filter(|app| {
+            app.bundleIdentifier().is_some()
+                && app.activationPolicy() == NSApplicationActivationPolicy::Regular
         })
+    };
+    owning_pid(&table, device, |pid| app(pid).is_some()).and_then(app)
+}
+
+/// `ps -o pid=,ppid=,tty=` as `(pid, ppid, tty)`.
+fn processes(listing: &str) -> Vec<(i32, i32, String)> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid = fields.next()?.parse().ok()?;
+            let ppid = fields.next()?.parse().ok()?;
+            Some((pid, ppid, fields.next()?.to_owned()))
+        })
+        .collect()
+}
+
+/// The nearest ancestor of a process on `device` for which `is_app` holds.
+fn owning_pid(
+    table: &[(i32, i32, String)],
+    device: &str,
+    is_app: impl Fn(i32) -> bool,
+) -> Option<i32> {
+    let tty = device.strip_prefix("/dev/")?;
+    let parent = |pid: i32| table.iter().find(|row| row.0 == pid).map(|row| row.1);
+    table.iter().filter(|row| row.2 == tty).find_map(|row| {
+        let mut pid = row.1;
+        for _ in 0..MAX_ANCESTORS {
+            if pid <= 1 {
+                return None;
+            }
+            if is_app(pid) {
+                return Some(pid);
+            }
+            pid = parent(pid)?;
+        }
+        None
+    })
 }
 
 fn run(terminal: &Terminal, wanted: &str) -> bool {
@@ -164,7 +257,11 @@ fn run(terminal: &Terminal, wanted: &str) -> bool {
         );
         return false;
     }
-    out.trim() == "true"
+    let found = out.trim() == "true";
+    if !found {
+        tracing::info!(app = terminal.bundle_id, "the terminal has no tab for it");
+    }
+    found
 }
 
 /// Wait for `child` at most `limit`. Past it the child is killed and reaped,
@@ -228,6 +325,21 @@ mod tests {
         let mut child = Command::new("/usr/bin/true").spawn().unwrap();
         let status = wait_within(&mut child, Duration::from_secs(5)).unwrap();
         assert!(status.is_some_and(|status| status.success()));
+    }
+
+    /// Terminal.app's tab: `login` on the tty, whose parent is the app.
+    #[test]
+    fn the_app_owning_a_tty_is_its_nearest_app_ancestor() {
+        let table = processes(
+            "    1     0 ??\n 7233     1 ??\n32866  7233 ttys003\n32867 32866 ttys003\n91425 32867 ttys003\n",
+        );
+        assert_eq!(
+            owning_pid(&table, "/dev/ttys003", |pid| pid == 7233),
+            Some(7233)
+        );
+        assert_eq!(owning_pid(&table, "/dev/ttys009", |pid| pid == 7233), None);
+        // A tty whose processes descend from no app (a tmux server's pane).
+        assert_eq!(owning_pid(&table, "/dev/ttys003", |_| false), None);
     }
 
     #[test]

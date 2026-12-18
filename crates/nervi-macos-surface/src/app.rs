@@ -28,6 +28,7 @@ use tray_icon::{
 };
 
 use crate::actions;
+use crate::activity;
 use crate::anchor::{initial_height, tray_anchor};
 use crate::keep_awake;
 use crate::notifications;
@@ -140,6 +141,7 @@ pub(crate) fn run() {
         notifications::configure(cx);
         follow_environment(cx);
         keep_awake::install(cx);
+        activity::install(cx);
         settings_watch::watch(cx, settings_changed);
         follow_hub(cx, store, reader);
         // The welcome coach is drawn in the panel; after it, the panel opens
@@ -240,7 +242,7 @@ fn follow_hub(cx: &mut App, store: JobsStore, reader: Notifications) {
     let (updates, receiver) = async_channel::bounded(1);
     store.clone().spawn_reader(
         hub_locator(),
-        stream_path(SURFACE_LABEL),
+        format!("{}&opens=true", stream_path(SURFACE_LABEL)),
         reader,
         move || {
             let _ = updates.try_send(());
@@ -250,6 +252,7 @@ fn follow_hub(cx: &mut App, store: JobsStore, reader: Notifications) {
         while receiver.recv().await.is_ok() {
             let snapshot = store.snapshot();
             cx.update(|cx| {
+                open_for_others(&store, &snapshot, cx);
                 update_snapshot(snapshot, cx);
                 notifications::deliver_pending(cx);
             });
@@ -264,6 +267,28 @@ fn follow_hub(cx: &mut App, store: JobsStore, reader: Notifications) {
         cx.update(|cx| update_snapshot(stopped, cx));
     })
     .detach();
+}
+
+/// Open what another surface asked for through the hub: a sandboxed app
+/// reaches only its own tabs, never a Terminal or iTerm2 one. The answer is
+/// the row's own Open, and whether it landed.
+fn open_for_others(store: &JobsStore, snapshot: &JobsSnapshot, cx: &mut App) {
+    for request in store.drain_open_requests() {
+        let outcome = snapshot
+            .jobs
+            .iter()
+            .find(|job| job.id == request.job_id)
+            .map(|job| panel::perform_row_action(job, RowAction::Open, cx));
+        let store = store.clone();
+        cx.spawn(async move |_| {
+            let opened = match outcome {
+                Some(outcome) => outcome.await.opened,
+                None => false,
+            };
+            store.open_result(request.id, opened);
+        })
+        .detach();
+    }
 }
 
 /// Where the hub bundled next to this executable ranks in the install search.
@@ -655,11 +680,6 @@ fn apply_preferences(cx: &mut App, prefs: Preferences) {
         return;
     }
     cx.set_global(prefs);
-    // GPUI panel tests have no native menu bar, shortcuts or ribbon.
-    #[cfg(test)]
-    if cx.try_global::<Surface>().is_none() {
-        return;
-    }
     crate::shortcut::apply(cx, prefs.panel_shortcut_enabled);
     keep_awake::update(cx);
     let now = Instant::now();

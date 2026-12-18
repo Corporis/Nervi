@@ -8,6 +8,8 @@ Nervi's release number is the Cargo workspace's `version`; see
 
 ### macOS app
 
+- Nervi needs macOS 26 or later, as Cordis does.
+- The menu-bar ribbon is as wide as its strip, with no empty slot beside it.
 - The welcome coach opens under the menu-bar icon on a fresh launch (it
   opened off the bottom-left of the screen), and its last page shows whole,
   with Done in reach, whatever the saved panel height.
@@ -28,6 +30,7 @@ Nervi's release number is the Cargo workspace's `version`; see
 - With the bundled helper allowed once in Login Items, a closed lid stays
   awake too, on battery as well, with a sound when it closes. First run asks.
 - The demo build job is `cargo build Nervi`.
+- Built on GPUI v1.32.0, as Cordis and Oculi are.
 
 ### Hub
 
@@ -44,6 +47,11 @@ Nervi's release number is the Cargo workspace's `version`; see
 
 - On Windows the Claude and Codex hooks report the agent's process, not the
   Git Bash or `py` launcher that runs the hook and exits with it.
+
+### VS Code
+
+- The Activity Bar icon is the outline of the current logo.
+- The extension needs VS Code 1.146 or later.
 
 ### tmux
 

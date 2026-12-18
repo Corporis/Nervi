@@ -66,7 +66,7 @@ impl Default for Preferences {
             ribbon_thickness: 7.,
             ribbon_length_scale: 1.6,
             panel_width: 460.,
-            panel_height: 360.,
+            panel_height: 600.,
             panel_group_mode: GroupMode::default(),
             panel_member_visibility: MemberVisibility::default(),
             panel_columns: DEFAULT_PANEL_COLUMNS,
@@ -318,7 +318,7 @@ impl LidSound {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum GroupMode {
     #[default]
@@ -329,11 +329,6 @@ pub(crate) enum GroupMode {
 
 impl GroupMode {
     pub(crate) const ALL: [Self; 3] = [Self::Priority, Self::Status, Self::Machine];
-
-    pub(crate) fn next(self) -> Self {
-        let index = Self::ALL.iter().position(|mode| *mode == self).unwrap_or(0);
-        Self::ALL[(index + 1) % Self::ALL.len()]
-    }
 
     /// How the blob spells it.
     pub(crate) fn key(self) -> &'static str {
@@ -440,15 +435,6 @@ mod tests {
         assert!(!Preferences::default().has_completed_first_run);
         let blob: Preferences = serde_json::from_str(r#"{"hasCompletedFirstRun":true}"#).unwrap();
         assert!(blob.has_completed_first_run);
-    }
-
-    #[test]
-    fn grouping_cycles_back_to_priority() {
-        let mut mode = GroupMode::Priority;
-        for expected in [GroupMode::Status, GroupMode::Machine, GroupMode::Priority] {
-            mode = mode.next();
-            assert_eq!(mode, expected);
-        }
     }
 
     #[test]

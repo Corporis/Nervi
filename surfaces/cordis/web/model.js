@@ -51,6 +51,16 @@
       dndEnabled: raw.dndEnabled === true, dndStart: raw.dndStartMinutes ?? 1320, dndEnd: raw.dndEndMinutes ?? 480,
       utcOffsetMinutes, mutedProducers: raw.mutedProducerIds ?? [], mutedProjects: raw.mutedProjectIds ?? [] };
   }
+  // The phone relay's hub preferences (instance `cordis-phone`): the same kinds
+  // as this Mac's, heard only while the person is away from it. Whether the
+  // iPhone may show them is the iPhone's own answer, so authorization is not asked here.
+  const defaultAwayMinutes = 3;
+  function phonePreferences(raw = {}, utcOffsetMinutes, now = Date.now() / 1000) {
+    const base = notificationPreferences(raw, true, utcOffsetMinutes, now);
+    const minutes = Number.isInteger(raw.awayAfterMinutes) && raw.awayAfterMinutes > 0 ? raw.awayAfterMinutes : defaultAwayMinutes;
+    return { ...base, enabled: base.enabled && raw.notifyPhoneWhenAway !== false, sound: true,
+      deliverWhen: 'away', awayAfterSeconds: minutes * 60 };
+  }
   // `problem` is a failure the host should say beside the counts, such as hub
   // notification settings that could not be sent.
   // On a dark background every status colour is lifted 4% toward white, as the
@@ -187,6 +197,14 @@
     const prompt = typeof job?.extensions?.lastPrompt === 'string' ? job.extensions.lastPrompt : '';
     return { target, directory, url, prompt };
   }
+  // A notice for the phone carries its job's terminal, as host.focus names one,
+  // so a tap there opens that terminal; a job with none opens Cordis.
+  function deviceNotice(note, jobs) {
+    const job = (Array.isArray(jobs) ? jobs : []).find(item => item?.id === note.jobId);
+    const { target } = jump(job);
+    const notice = { id: note.id, title: note.title, body: note.body };
+    return target && target.terminal.startsWith('/dev/') ? { ...notice, target } : notice;
+  }
   function tabIndicators(frame, palette = colors) {
     return (frame.tabIndicators || []).flatMap(item => {
       const index = order.indexOf(item.status);
@@ -280,6 +298,7 @@
     longTaskSuccessThresholdSeconds: value => Number.isFinite(value) && value >= 0,
     dndEnabled: isFlag, dndStartMinutes: isMinute, dndEndMinutes: isMinute,
     mutedProducerIds: isNames, mutedProjectIds: isNames,
+    notifyPhoneWhenAway: isFlag, awayAfterMinutes: value => Number.isInteger(value) && value > 0,
   };
   // The host refuses a stored value over 64 KiB; long mute lists are dropped first.
   const notificationStoreBytes = 32 * 1024;
@@ -482,7 +501,7 @@
       symbol: live ? 'tray' : 'bolt.horizontal.circle' };
     return { panel: { toolbar, rows, empty }, presses };
   }
-  const api = { order, labels, colors, shown, groupModes, classify, jobs, sections, tallies, taskTree, status, preferences, notificationPreferences, activity, isStatusPhrase, jump, tabIndicators, panel, nextGroup, settingsProblem, copyText, takeNotifications, groupingPreference, notificationMemory };
+  const api = { order, labels, colors, shown, groupModes, classify, jobs, sections, tallies, taskTree, status, preferences, notificationPreferences, phonePreferences, activity, isStatusPhrase, jump, deviceNotice, tabIndicators, panel, nextGroup, settingsProblem, copyText, takeNotifications, groupingPreference, notificationMemory };
   root.NerviModel = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

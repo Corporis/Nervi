@@ -10,7 +10,7 @@ readonly NERVI_BASE="http://127.0.0.1:17890"
 readonly NERVI_FIXTURE="$ROOT/fixtures/demo_snapshot.json"
 readonly NERVI_APP="$ROOT/target/Nervi.app"
 # The oldest macOS the app's icon is compiled for.
-readonly NERVI_MIN_MACOS="14.0"
+readonly NERVI_MIN_MACOS="26.0"
 
 # What the EXIT traps below clean up. Script scope on purpose: a trap fires
 # after the function that armed it has returned, and `set -u` turns a local
@@ -243,7 +243,7 @@ cask "nervi" do
   desc "Menu-bar status for your agents and long jobs"
   homepage "https://github.com/Corporis/Nervi"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: ">= :tahoe"
 
   app "Nervi.app"
 
@@ -283,9 +283,9 @@ nervi_cordis_install() {
     "$bin" --install-plugin "$package" || nervi_fail "Cordis refused the package"
     echo "ok: installed $id in Cordis"
   else
-    nervi_fail "Cordis refused the update: $out"
+    nervi_fail "Cordis refused the update: $out (a sandboxed Cordis reads only folders it was given: choose this one once in Settings → Extensions → Nervi → Update…)"
   fi
-  echo "Load it with Settings → Extensions → Nervi → Reload (or restart Cordis)."
+  echo "A running Cordis reloads it by itself; installing Cordis brings this copy too."
 }
 
 nervi_inject_demo() {

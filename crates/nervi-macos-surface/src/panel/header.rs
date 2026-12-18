@@ -1,4 +1,4 @@
-//! The bar above the rows: counts, grouping, Refresh, Clear and Settings.
+//! The toolbar and the footer showing the current grouping and counts.
 //!
 //! Every control has hover text and a spoken label, and is a Tab stop.
 
@@ -12,13 +12,16 @@ use super::{
     theme::Theme,
     tooltip::tip,
 };
-use crate::app::{show_settings, update_preferences};
+use crate::{
+    app::{show_settings, update_preferences},
+    preferences::GroupMode,
+};
 
 const REFRESH_PATH: &str = "/v1/refresh";
 pub(super) const CLEAR_PATH: &str = "/v1/clear";
 /// What a count shows while there is no live hub to count.
 const NO_COUNT: &str = "–";
-pub(crate) const BAR_HEIGHT: f32 = 40.;
+pub(crate) const BAR_HEIGHT: f32 = 54.;
 
 /// One header button: its id, icon, spoken label and hover text.
 struct Tool {
@@ -90,36 +93,51 @@ fn metrics(running: usize, attention: usize, connection: Connection) -> (Metric,
 
 impl Panel {
     pub(super) fn header(&self, connection: Connection, theme: Theme, cx: &Context<Self>) -> Div {
-        let tally = self.snapshot.summary.tally();
-        let (running, attention) = metrics(tally.running, tally.attention, connection);
-        let can_request = !self.request_pending;
-        let can_clear = can_request && connection.is_live() && tally.total() > 0;
         div()
             .flex()
-            .items_center()
+            .flex_col()
             .flex_shrink_0()
             .border_b_1()
             .border_color(theme.rule)
+            .child(self.toolbar(connection, theme, cx))
+            .when(self.group_picker, |header| {
+                header.child(self.group_picker(theme, cx))
+            })
+    }
+
+    fn toolbar(&self, connection: Connection, theme: Theme, cx: &Context<Self>) -> Div {
+        let total = self.snapshot.summary.tally().total();
+        let can_request = !self.request_pending;
+        let can_clear = can_request && connection.is_live() && total > 0;
+        div()
+            .flex()
+            .items_center()
             .h(px(BAR_HEIGHT))
             .pl(px(12.))
             .pr(px(10.))
             .gap(px(4.))
-            .child(self.metric(
-                "running",
-                "running.svg",
-                running,
-                StatusClass::Running,
-                theme,
-            ))
-            .children(attention.map(|attention| {
-                self.metric(
-                    "attention",
-                    "attention.svg",
-                    attention,
-                    StatusClass::Attention,
-                    theme,
+            .child(gpui::img("logo.png").size(px(26.)))
+            .child(
+                div()
+                    .pl(px(4.))
+                    .text_size(px(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Nervi"),
+            )
+            .when(connection.is_live(), |bar| {
+                bar.child(
+                    div()
+                        .pl(px(5.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(theme.secondary)
+                        .child(format!(
+                            "{} {}",
+                            total,
+                            if total == 1 { "job" } else { "jobs" }
+                        )),
                 )
-            }))
+            })
             .child(div().flex_1())
             .child(self.group_tool(theme, cx))
             .child(
@@ -146,9 +164,6 @@ impl Panel {
 
     fn group_tool(&self, theme: Theme, cx: &Context<Self>) -> Stateful<Div> {
         let mode = self.grouping.title();
-        let label = gpui::StyledText::new(mode);
-        #[cfg(all(test, target_os = "macos"))]
-        self.group_label.replace(label.layout().clone());
         let group = Tool {
             id: "group",
             icon: "group.svg",
@@ -156,16 +171,88 @@ impl Panel {
             help: "",
         };
         tool(group, theme, true)
-            .w(px(72.))
-            .gap_1()
-            .text_size(px(11.))
-            .child(label)
             .aria_value(mode)
-            .tooltip(tip(format!("Group by {}", self.grouping.next().title())))
-            .on_click(cx.listener(|_, _, _, cx| {
-                update_preferences(cx, |prefs| {
-                    prefs.panel_group_mode = prefs.panel_group_mode.next();
-                });
+            .aria_expanded(self.group_picker)
+            .tooltip(tip(format!("Group by {mode}")))
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.group_picker = !panel.group_picker;
+                cx.notify();
+            }))
+    }
+
+    fn group_picker(&self, theme: Theme, cx: &Context<Self>) -> Div {
+        div()
+            .flex()
+            .justify_end()
+            .gap_1()
+            .px_3()
+            .pb_2()
+            .children(GroupMode::ALL.into_iter().map(|mode| {
+                let selected = self.grouping == mode;
+                div()
+                    .id(mode.title())
+                    .role(Role::RadioButton)
+                    .aria_label(mode.title())
+                    .aria_selected(selected)
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .text_size(px(11.))
+                    .child(mode.title())
+                    .when(selected, |item| item.bg(theme.selected))
+                    .when(!selected, |item| {
+                        item.hover(move |item| item.bg(theme.hover))
+                    })
+                    .focus_visible(move |item| item.bg(theme.focus))
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        update_preferences(cx, |prefs| prefs.panel_group_mode = mode);
+                        panel.group_picker = false;
+                        cx.notify();
+                    }))
+            }))
+    }
+
+    pub(super) fn footer(&self, connection: Connection, theme: Theme) -> Div {
+        let tally = self.snapshot.summary.tally();
+        let (running, attention) = metrics(tally.running, tally.attention, connection);
+        div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .h(px(super::RESIZE_FOOTER_HEIGHT))
+            .flex()
+            .items_center()
+            .pl(px(18.))
+            .pr(px(28.))
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(theme.secondary)
+            .child(
+                svg()
+                    .path("group.svg")
+                    .size(px(14.))
+                    .text_color(theme.secondary),
+            )
+            .child(self.grouping.title())
+            .child(div().flex_1())
+            .child(self.metric(
+                "running",
+                "running.svg",
+                running,
+                StatusClass::Running,
+                theme,
+            ))
+            .children(attention.map(|attention| {
+                self.metric(
+                    "attention",
+                    "attention.svg",
+                    attention,
+                    StatusClass::Attention,
+                    theme,
+                )
             }))
     }
 
@@ -178,7 +265,7 @@ impl Panel {
         theme: Theme,
     ) -> Stateful<Div> {
         let color = if metric.live {
-            status_color(self.palette, status, theme.dark)
+            theme.status_ink(status_color(self.palette, status, theme.dark))
         } else {
             theme.secondary
         };
@@ -192,7 +279,7 @@ impl Panel {
             .gap(px(2.))
             .text_color(color)
             .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(ICON_SIZE))
+            .text_size(px(12.))
             .child(
                 div()
                     .size(px(SLOT_SIZE))
@@ -248,30 +335,6 @@ fn tool(spec: Tool, theme: Theme, enabled: bool) -> Stateful<Div> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(target_os = "macos")]
-    #[gpui::test]
-    fn clicking_group_updates_the_label_and_saved_mode(cx: &mut gpui::TestAppContext) {
-        use crate::preferences::{GroupMode, Preferences};
-
-        cx.set_global(Preferences {
-            has_completed_first_run: true,
-            has_seen_jobs: true,
-            ..Preferences::default()
-        });
-        let (panel, cx) =
-            cx.add_window_view(|window, cx| Panel::new(Default::default(), window, cx));
-        let label = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|_, cx| panel.read(cx).group_label.borrow().clone())
-        };
-        assert_eq!(label(cx).text(), "Priority");
-        for expected in [GroupMode::Status, GroupMode::Machine, GroupMode::Priority] {
-            let center = label(cx).bounds().center();
-            cx.simulate_click(center, Default::default());
-            assert_eq!(label(cx).text(), expected.title());
-            assert_eq!(Preferences::load().panel_group_mode, expected);
-        }
-    }
 
     #[test]
     fn counts_say_what_they_count_and_never_pass_stale_as_live() {

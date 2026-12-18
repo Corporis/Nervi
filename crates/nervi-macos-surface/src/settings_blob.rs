@@ -8,10 +8,7 @@ use objc2_foundation::{NSBundle, NSData, NSString, NSUserDefaults};
 use serde_json::Value;
 
 /// The defaults domain the blob lives in: the app's own bundle identifier.
-#[cfg(not(test))]
 const SUITE: &str = "app.nervi.Nervi";
-#[cfg(test)]
-const SUITE: &str = "app.nervi.Nervi.tests";
 /// The blob's key.
 const KEY: &str = "nervi.settings.v5";
 

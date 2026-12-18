@@ -493,6 +493,45 @@ mod tests {
         );
     }
 
+    /// A Codex conversation with no terminal is the Codex app's (its
+    /// app-server runs detached, with no tty): Open goes to that thread, not
+    /// to the folder. One in a terminal still goes to the terminal.
+    #[test]
+    fn a_codex_conversation_without_a_terminal_opens_its_thread() {
+        let (mut store, mut slots) = store();
+        let session = "01a26eb9-c494-74a1-9386-82f47c30c8c4";
+        apply(
+            &mut store,
+            &mut slots,
+            Producer::Codex,
+            &json!({"hook_event_name": "SessionStart", "session_id": session, "cwd": "/w/molcrafts"}),
+        );
+        apply(
+            &mut store,
+            &mut slots,
+            Producer::Codex,
+            &json!({
+                "hook_event_name": "SessionStart", "session_id": "tty", "cwd": "/w/nervi",
+                "terminalHost": "mac.local", "terminalName": "/dev/ttys004"
+            }),
+        );
+        let jobs = store.jobs_json();
+        let open = |id: &str| {
+            let job = jobs
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|job| job["id"] == id)
+                .unwrap();
+            job["location"]["openURL"].clone()
+        };
+        assert_eq!(
+            open(&format!("codex:{session}")),
+            format!("codex://threads/{session}")
+        );
+        assert_eq!(open("codex:tty"), "file:///w/nervi");
+    }
+
     /// A Windows producer reporting through a tunnel used to arrive with its
     /// whole path as the job name and no `openURL` at all, because both were
     /// decided by `starts_with('/')`.

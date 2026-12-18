@@ -17,7 +17,6 @@ export default defineConfig({
     {
       format: "cjs",
       bundle: true,
-      autoExternal: false,
       autoExtension: false,
       source: {
         entry: { extension: "./src/extension/activate.ts" },
@@ -25,6 +24,7 @@ export default defineConfig({
       },
       output: {
         target: "node",
+        autoExternal: false,
         distPath: { root: "out" },
         cleanDistPath: false,
         filename: { js: "extension.js" },

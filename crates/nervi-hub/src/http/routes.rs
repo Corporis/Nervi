@@ -122,11 +122,14 @@ pub fn router(state: HubState) -> Router {
         .route("/v1/health", get(admin::health))
         .route("/v1/jobs", get(admin::jobs))
         .route("/v1/frame", get(admin::frame))
+        .route("/v1/focus", post(admin::open_job))
+        .route("/v1/focus/result", post(admin::open_result))
         .route("/v1/focus/remote", post(admin::remote_focus))
         .route(
             "/v1/clients/{id}",
             axum::routing::put(admin::configure_client),
         )
+        .route("/v1/activity", axum::routing::put(admin::report_activity))
         .route("/v1/notifications/result", post(admin::notification_result))
         .route(
             "/v1/machines",

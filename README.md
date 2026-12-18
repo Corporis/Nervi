@@ -1,74 +1,139 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Nervi" width="160" />
+  <img src="assets/logo.png" alt="" width="128" />
 </p>
 
-# Nervi
+<h1 align="center">Nervi</h1>
 
-**An open nerve for everything your machines run.**
+<p align="center">
+  <strong>A nervous system for your work.</strong><br />
+  Know what every agent, build and long job is doing, on every machine, without looking.
+</p>
 
-Every agent, build, and long job reports through one open protocol into a single strip of color in your menu bar or tmux, and every line of it is open source.
+<p align="center">
+  <a href="#get-nervi">Get Nervi</a> ·
+  <a href="#where-you-see-it">Surfaces</a> ·
+  <a href="#one-open-protocol">Protocol</a> ·
+  <a href="./LICENSE">MIT</a>
+</p>
 
-- **Open protocol** — one `POST http://127.0.0.1:17890/v1/snapshot` is the entire integration contract, documented and versioned.
-- **Open surfaces** — the macOS menu bar, the tmux sidebar, and the VS Code extension are plain clients of the same open stream, so nothing stops you writing another.
-- **Open by proof** — runtime state lives only in memory on loopback, and the MIT-licensed source that proves it is public.
+<p align="center">
+  <img src="docs/media/panel.png" alt="The Nervi panel: six jobs from agents and builds, each with its state and how long it has run" width="460" />
+</p>
 
-On macOS, opening Nervi again shows the existing menu-bar panel. Opening `nervi://settings` brings up Settings in the same instance.
+---
 
-Click the grouping button in the panel to cycle through **Priority → Status → Machine → Priority**. The button shows the current mode, and Nervi remembers it after a restart.
+## Stop checking. Get told.
 
-Open **Settings → Appearance → Status Colors** and click a status to open the system color picker. Choose a custom color or one of the preset swatches. **Default** restores that status, and **Restore Defaults** restores the whole palette.
+You start an agent, kick off a build, leave a training run going on another
+machine, and then you keep going back to look. Nervi turns all of it into one
+thin strip of colour in your menu bar. Blue is working, amber wants you, red
+failed, green is done. You look only when the colour tells you to.
 
-## Documentation
+<p align="center">
+  <img src="docs/media/jobs.gif" alt="Jobs arrive in the panel one after another" width="460" />
+</p>
 
-Each part's README is its handbook:
+- **Claude Code, Codex and Grok** report the moment they need an answer.
+- **Builds, tests and batch jobs** report through one HTTP call.
+- **Machines you SSH into** report to their own hub, and you subscribe to the ones you choose.
 
-| Part | Read |
-|------|------|
-| Hooks for Claude, Codex, Grok | [`plugins/nervi`](./plugins/nervi/README.md) |
-| Windows GPUI panel and tray | [Windows surface](./crates/nervi-windows-surface/README.md) |
-| MolQ job status | [`plugins/molq`](plugins/molq/) |
-| tmux sidebar | [`surfaces/tmux`](./surfaces/tmux/README.md) |
-| VS Code / Cursor | [`vsc-ext`](./vsc-ext/README.md) |
-| Cordis plugin | [`surfaces/cordis`](./surfaces/cordis/README.md) |
+## The detail when you want it
 
-Agent-facing layout: [`CLAUDE.md`](./CLAUDE.md) · [`AGENTS.md`](./AGENTS.md).
+Click the ribbon for the panel: every job, what it is doing, its state and
+how long it has run. Open a job to read the prompt it is waiting on, where it
+runs, and what it did last. A click takes you to the terminal or editor it
+lives in.
 
-## Quick commands
+<p align="center">
+  <img src="docs/media/panel-expanded.png" alt="A job opened in the panel: the prompt waiting for you, the project, the machine and recent steps" width="460" />
+</p>
+
+## Where you see it
+
+One stream from the hub, the same jobs everywhere you work.
+
+| The macOS menu bar | tmux | VS Code and Cursor |
+|---|---|---|
+| <img src="docs/media/tray-menu.png" alt="The menu bar ribbon's menu" width="260" /> | <img src="docs/media/tmux.png" alt="The tmux sidebar: jobs grouped by machine, with the selected job's prompt" width="260" /> | <img src="docs/media/vscode.png" alt="Nervi in VS Code: jobs in the side bar and a status item" width="260" /> |
+
+It also lives in [Cordis](https://github.com/Corporis/Cordis), the SSH terminal
+from the same hands, so your jobs sit beside your sessions.
+
+## Make it yours
+
+Choose which columns the panel shows, how long and thick the ribbon is, how
+much it moves, and the colour of each state. Keep Awake holds off sleep while
+agents are still working, and lets go when they finish.
+
+<p align="center">
+  <img src="docs/media/appearance.png" alt="Settings, Appearance: the ribbon's size and motion and the colour of each state" width="620" />
+</p>
+
+## Quiet by design
+
+- **No control.** Nervi never runs, approves or types into an agent. It only shows what they report.
+- **No cloud.** Jobs travel over loopback and SSH. Nothing leaves your machines.
+- **No history.** State lives in memory and is gone when the hub stops.
+- **Never in the way.** Hooks are fail-open: if Nervi is not running, your agents never wait for it.
+
+## One open protocol
+
+Anything that can make an HTTP request can report in:
 
 ```bash
-python3 scripts/check.py                         # every check a commit and CI run on this host
-./scripts/nervi.sh --help                        # dev launcher (explicit flags)
-./scripts/nervi.sh --run                         # build + open Nervi.app (macOS menu bar)
-./scripts/nervi.sh --demo                        # sample jobs (hub must be up)
+curl -X POST http://127.0.0.1:17890/v1/snapshot \
+  -H 'content-type: application/json' \
+  -d @- <<'JSON'
+{
+  "alias": "gpu-box",
+  "machineKind": "linux",
+  "jobs": [{
+    "id": "claude-code:sess_1",
+    "kind": "session",
+    "name": "nervi",
+    "producer": { "id": "claude-code", "kind": "agent.claude" },
+    "lifecycle": "active",
+    "current": { "type": "thinking" },
+    "attention": { "level": "none" },
+    "health": "ok",
+    "version": 1
+  }]
+}
+JSON
 ```
 
-## Layout
+That one `POST` is the whole integration contract, documented and versioned.
+The menu bar, the tmux sidebar and the VS Code extension are ordinary clients of
+the same stream, so nothing stops you writing your own.
 
-```
-CLAUDE.md / AGENTS.md   Agent harness (router)
-.claude/notes/          Passive agent notes
-plugins/nervi/          Marketplace hooks (Claude Node, Codex Python, Grok HTTP)
-crates/                 Rust: nervi-hub (daemon, POST /v1/hook mapper), nervi-surface-core,
-                        nervi-platform, nervi-tmux-surface,
-                        nervi-macos-surface (Nervi.app, the macOS menu-bar app),
-                        nervi-awake-helper (closed-lid helper)
-surfaces/cordis/        Cordis web plugin
-surfaces/tmux/          tmux plugin surface (TPM entry)
-testing/                Cordis model tests, plugin hook tests
-vsc-ext/                VS Code / Cursor surface (status bar + Activity Bar)
-fixtures/ · scripts/ · assets/
+## Get Nervi
+
+Nervi 0.1 is built from source on a Mac:
+
+```bash
+git clone https://github.com/Corporis/Nervi && cd Nervi
+./scripts/nervi.sh --run      # builds and opens Nervi.app in the menu bar
+./scripts/nervi.sh --demo     # fills it with sample jobs to look at
 ```
 
-## Project
+Then connect what you use:
 
-[CHANGELOG](./CHANGELOG.md) · [CONTRIBUTING](./CONTRIBUTING.md) (including how to release) · [SECURITY](./SECURITY.md)
+| To see | Install |
+|---|---|
+| Claude Code, Codex, Grok | [the Nervi hooks](./plugins/nervi/README.md) |
+| tmux | [the sidebar](./surfaces/tmux/README.md) |
+| VS Code or Cursor | [the extension](./vsc-ext/README.md) |
+| Cordis | [the plugin](./surfaces/cordis/README.md) |
+| MolQ jobs | [the MolQ reporter](./plugins/molq/) |
+| Windows | [the Windows panel and tray](./crates/nervi-windows-surface/README.md) |
 
-## License
+## For developers and agents
 
-[MIT](./LICENSE) — use it, fork it, ship your own surface against the protocol.
+Every picture above is drawn by the app itself, off screen, over sample jobs:
+`./scripts/nervi.sh --snapshot <dir>` writes the panel, the ribbon and Settings
+as PNGs, so an agent can see the interface without opening a window, and
+`python3 scripts/readme_media.py` redraws this page. How to build, check and
+release is in [CONTRIBUTING](./CONTRIBUTING.md); agents start at
+[`CLAUDE.md`](./CLAUDE.md) and [`AGENTS.md`](./AGENTS.md).
 
-## macOS TestFlight builds
-
-Open `apple/Nervi.xcodeproj` and archive the shared Nervi scheme. The Xcode target packages the menu-bar app and the hub together. The sandboxed build supports idle-sleep prevention while the lid is open. The standalone DMG also includes the privileged helper for closed-lid operation.
-
-Edit `apple/project.yml` to change the project, then run `xcodegen generate --spec apple/project.yml` and commit the generated project. The Xcode Cloud workflow archives pushes to `master`. TestFlight distribution is manual.
+[Changelog](./CHANGELOG.md) · [Security](./SECURITY.md) · [MIT License](./LICENSE)

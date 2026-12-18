@@ -135,15 +135,15 @@ struct Inks {
 const STANDARD_INKS: [Inks; 2] = [
     Inks {
         label: 0.85,
-        secondary: 0.50,
-        small: 0.44,
+        secondary: 0.62,
+        small: 0.56,
         tertiary: 0.26,
         separator: 0.10,
     },
     Inks {
         label: 0.85,
-        secondary: 0.55,
-        small: 0.45,
+        secondary: 0.68,
+        small: 0.60,
         tertiary: 0.25,
         separator: 0.12,
     },
@@ -168,9 +168,9 @@ const FOCUS: [f32; 2] = [0.14, 0.30];
 /// `[light, dark]` fill behind an open group's members.
 const GROUP_FILL: [f32; 2] = [0.03, 0.06];
 /// `[light, dark]` translucent material tint and its opacity.
-const MATERIAL: [(u32, f32); 2] = [(0xf5f5f7, 0.80), (0x2a2a2c, 0.78)];
+const MATERIAL: [(u32, f32); 2] = [(0xf9fafc, 0.92), (0x191e27, 0.92)];
 /// `[light, dark]` `windowBackgroundColor`.
-const SOLID: [u32; 2] = [0xececec, 0x323232];
+const SOLID: [u32; 2] = [0xf9fafc, 0x191e27];
 /// `[light, dark]` `systemRed`.
 const DANGER: [u32; 2] = [0xff3b30, 0xff453a];
 
@@ -200,6 +200,24 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    /// Keep the exact palette on dots and the ribbon. Tint small text toward
+    /// the system label until it reads against the panel, even for custom colors.
+    pub(super) fn status_ink(self, color: Rgba) -> Rgba {
+        for alpha in [0., 0.15, 0.30, 0.45, 0.60, 0.75] {
+            let ink = over(
+                Rgba {
+                    a: alpha,
+                    ..self.foreground
+                },
+                color,
+            );
+            if contrast(ink, self.surface) >= 4.5 {
+                return ink;
+            }
+        }
+        self.foreground
+    }
+
     /// Light or dark from the window; the rest as last read by
     /// [`environment_changed`].
     pub(crate) fn for_window(window: &Window, cx: &App) -> Self {
@@ -363,6 +381,21 @@ pub(crate) fn with_alpha(hex: u32, alpha: f32) -> Rgba {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_text_stays_legible_even_when_the_swatch_matches_the_panel() {
+        for dark in [false, true] {
+            let theme = Theme::new(dark, Display::default(), None);
+            for color in [
+                theme.surface,
+                theme.accent,
+                theme.danger,
+                with_alpha(0xff9f0a, 1.),
+            ] {
+                assert!(contrast(theme.status_ink(color), theme.surface) >= 4.5);
+            }
+        }
+    }
 
     #[test]
     fn the_accent_follows_the_saved_choice_and_defaults_to_blue() {

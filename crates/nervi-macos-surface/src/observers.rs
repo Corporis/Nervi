@@ -52,7 +52,8 @@ pub(crate) fn observe(wake: Sender<()>) -> Observers {
     }
 }
 
-fn add(
+/// Run `block` on the main queue whenever `center` posts `name`.
+pub(crate) fn add(
     center: &NSNotificationCenter,
     name: &NSString,
     block: &RcBlock<dyn Fn(NonNull<NSNotification>)>,

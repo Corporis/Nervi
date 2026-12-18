@@ -196,11 +196,7 @@ impl Ribbon {
             width,
             height: self.prefs.ribbon_thickness,
             dark,
-            slot_width: if self.total > 0 || self.needs_width_frame(now, motion) {
-                ACTIVE_SLOT
-            } else {
-                width
-            },
+            slot_width: width,
             opacity: if idle { IDLE_OPACITY } else { 1. },
         }
     }
@@ -308,6 +304,36 @@ pub(crate) struct RibbonFrame {
 }
 
 impl RibbonFrame {
+    /// The static Settings sample uses the same weighted stops and dimensions
+    /// as the tray, without keeping an animation timer or image cache alive.
+    pub(crate) fn preview(self) -> impl gpui::IntoElement {
+        use gpui::{ParentElement, Styled, div, linear_color_stop, linear_gradient, px, rgb};
+        let width = self.width - 4.;
+        let stop = |color: Rgb, at| {
+            linear_color_stop(rgb(u32::from_be_bytes([0, color.r, color.g, color.b])), at)
+        };
+        let mut strip = div()
+            .flex()
+            .w(px(width))
+            .h(px(self.height))
+            .opacity(self.opacity);
+        for pair in self.stops.windows(2) {
+            let [(left, start), (right, end)] = [pair[0], pair[1]];
+            let mut segment = div()
+                .w(px((right - left) * width))
+                .h_full()
+                .bg(linear_gradient(90., stop(start, 0.), stop(end, 1.)));
+            if left == 0. {
+                segment = segment.rounded_l_full();
+            }
+            if right == 1. {
+                segment = segment.rounded_r_full();
+            }
+            strip = strip.child(segment);
+        }
+        strip
+    }
+
     #[cfg(windows)]
     pub(crate) fn icon(&self) -> Result<Icon, BadIcon> {
         // Explorer provides a square slot. Keep the ribbon thickness and scale its length to the available width.
@@ -477,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn tray_stays_right_aligned_and_preserves_the_rounded_caps_and_saturated_body() {
+    fn tray_is_as_wide_as_its_strip_and_preserves_the_rounded_caps_and_saturated_body() {
         let now = Instant::now();
         let mut ribbon = Ribbon::new(now, Preferences::default());
         ribbon.total = 3;
@@ -488,7 +514,9 @@ mod tests {
         let left = right - ((frame.width - 4.) * 2.) as u32;
         let alpha = |x, y| pixels[((y * width + x) * 4 + 3) as usize];
 
-        assert_eq!(width, 240);
+        // The strip and its 2pt inset on each side: no empty slot beside it.
+        assert_eq!(width, (frame.width * 2.) as u32);
+        assert_eq!(left, 4);
         assert_eq!(alpha(left - 1, 18), 0);
         assert!(alpha(left, 18) > 200);
         assert!(alpha(right - 1, 18) > 200);

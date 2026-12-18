@@ -68,7 +68,7 @@ fn the_terminal_tab_wins_when_the_desktop_can_focus_it() {
 }
 
 #[test]
-fn a_tab_that_is_gone_falls_back_to_the_location() {
+fn an_agent_in_a_terminal_is_never_answered_with_its_folder() {
     let row = job(json!({
         "id": "j", "name": "nervi",
         "extensions": { "terminal": { "host": "studio", "terminal": "/dev/ttys004" } },
@@ -79,11 +79,46 @@ fn a_tab_that_is_gone_falls_back_to_the_location() {
         ssh_urls: true,
     })
     .without_terminals();
+    // Open means "take me to the agent": a folder in Finder is not that.
+    let (succeeded, opened, _) = run(&row, RowAction::Open, &opener);
+    assert!(!succeeded && !opened);
+    assert_eq!(opener.opened(), ["terminal:/dev/ttys004"]);
+}
+
+#[test]
+fn an_agent_whose_terminal_is_gone_still_follows_a_link_that_routes_itself() {
+    let row = job(json!({
+        "id": "j", "name": "nervi",
+        "extensions": { "terminal": { "host": "studio", "terminal": "/dev/ttys004" } },
+        "location": { "openURL": "cursor://file/Users/me/nervi" },
+        "context": { "workspace": "/Users/me/nervi" }
+    }));
+    let opener = RecordingOpener::reaching(Reach {
+        terminal_tabs: true,
+        ssh_urls: true,
+    })
+    .without_terminals();
     let (succeeded, opened, _) = run(&row, RowAction::Open, &opener);
     assert!(succeeded && opened);
     assert_eq!(
         opener.opened(),
-        ["terminal:/dev/ttys004", "path:/Users/me/nervi"]
+        ["terminal:/dev/ttys004", "url:cursor://file/Users/me/nervi"]
+    );
+}
+
+#[test]
+fn an_app_link_with_no_app_to_take_it_reveals_the_folder() {
+    let row = job(json!({
+        "id": "j", "name": "nervi",
+        "location": { "openURL": "codex://threads/0199a" },
+        "context": { "workspace": "/Users/me/nervi" }
+    }));
+    let opener = RecordingOpener::default().without_apps();
+    let (succeeded, opened, _) = run(&row, RowAction::Open, &opener);
+    assert!(succeeded && opened);
+    assert_eq!(
+        opener.opened(),
+        ["url:codex://threads/0199a", "path:/Users/me/nervi"]
     );
 }
 

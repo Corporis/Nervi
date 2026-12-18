@@ -13,15 +13,15 @@ snapshot = ["gpui/test-support", "gpui_platform/test-support", "nervi-surface-co
 
 [target.'cfg(target_os = "macos")'.dependencies]
 async-channel = "2.5"
-gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false }
-gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
 nervi-surface-core = { path = "../nervi-surface-core" }
 # The closed-lid lease shared with `nervi-awake-helper`.
 nervi-platform = { path = "../nervi-platform" }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDate", "CFMessagePort", "CFRunLoop", "CFString"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSAlert", "NSApplication", "NSButton", "NSColor", "NSColorPanel", "NSColorSpace", "NSControl", "NSGraphics", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["libc", "NSAccessibility", "NSAlert", "NSApplication", "NSButton", "NSColor", "NSColorPanel", "NSColorSpace", "NSControl", "NSGraphics", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFormatter", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSUserDefaults", "NSValue"] }
 # OS notifications: the version the lock already carries for objc2 0.6.
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
@@ -37,7 +37,7 @@ global-hotkey = "0.11.0"
 # Hub-projected job fixtures for the panel list tests.
 nervi-surface-core = { path = "../nervi-surface-core", features = ["testkit"] }
 # `TestAppContext`, for the row-action threading test.
-gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.27.0", default-features = false, features = ["test-support"] }
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", default-features = false, features = ["test-support"] }
 
 # The workspace forbids `unsafe`. A notification delegate, block observers,
 # writing the settings blob, the login item and keeping the Mac awake need a
