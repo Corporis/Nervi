@@ -82,7 +82,8 @@ pub fn map_event(payload: &Value) -> Option<Facets> {
             ))
         }
         "subagentstop" => Some(subagent_stop(payload)),
-        "posttoolusefailure" | "stopfailure" => Some(failure(&event, payload)),
+        "posttoolusefailure" => Some(tool_failure(payload)),
+        "stopfailure" => Some(turn_failure(payload)),
         "permissionrequest" | "permissiondenied" => Some(permission(payload)),
         "notification"
             if notification_type(payload) == "idle_prompt"
@@ -265,22 +266,20 @@ fn subagent_stop(payload: &Value) -> Facets {
     )
 }
 
-fn failure(event: &str, payload: &Value) -> Facets {
+/// One tool call that failed. The agent reads the error and goes on, so the
+/// job is still running: a search with no match is nobody's problem.
+fn tool_failure(payload: &Value) -> Facets {
     let tool = get_str(payload, &["tool_name", "toolName"]).unwrap_or("tool");
-    let mut summary = format!("Failed: {tool}");
-    if event == "stopfailure"
-        && let Some(err) = get_text(payload, &["error"])
-    {
-        let t = truncate(&err, 120);
-        if !t.is_empty() {
-            summary = t;
-        }
-    }
-    let title = if event == "stopfailure" {
-        "Turn failed".to_string()
-    } else {
-        format!("{tool} failed")
-    };
+    Facets::active("tool", Some(format!("Failed: {tool}")), Some(tool.into()))
+}
+
+/// The turn itself failed: the agent stopped.
+fn turn_failure(payload: &Value) -> Facets {
+    let tool = get_str(payload, &["tool_name", "toolName"]).unwrap_or("tool");
+    let summary = get_text(payload, &["error"])
+        .map(|error| truncate(&error, 120))
+        .filter(|error| !error.is_empty())
+        .unwrap_or_else(|| format!("Failed: {tool}"));
     Facets {
         lifecycle: "active",
         current_type: "tool",
@@ -288,7 +287,7 @@ fn failure(event: &str, payload: &Value) -> Facets {
         current_summary: Some(summary),
         attention_level: "informational",
         attention_reason: Some("failure"),
-        attention_title: Some(title),
+        attention_title: Some("Turn failed".into()),
         attention_summary: None,
         health: "degraded",
         outcome: None,

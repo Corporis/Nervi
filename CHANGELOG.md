@@ -40,6 +40,14 @@ Nervi's release number is the Cargo workspace's `version`; see
   to stop (`POST /v1/shutdown`) and starts its own.
 - SIGTERM stops the hub cleanly and closes every SSH tunnel.
 - Frames carry `awake`: this machine's working count and its latest Ask.
+- A state is notified once it has stood for 10 seconds, so one an agent only
+  passes through tells nobody. A single failed tool call is running work, not
+  a failure; a failed turn still is.
+- Permission prompts that need nobody are not notified: a command you already
+  allowed, and, with permissions bypassed, Claude Code's check on dangerous
+  commands, which refuses by itself. The row still shows them.
+- Without Nervi.app running, the hub sees for itself whether you are at the
+  Mac, so the iPhone stays quiet while you are.
 - At most 500 open jobs from this machine; past that, the least recently
   updated one ends.
 

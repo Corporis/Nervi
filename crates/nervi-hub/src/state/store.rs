@@ -60,7 +60,12 @@ pub struct JobStore {
 /// Patches already merge per key (`state/patch.rs`); this is the same promise
 /// at the snapshot door, kept deliberately narrow: facts *about* the job that
 /// a producer states once, never live status (which must be free to go away).
-const STICKY_EXTENSIONS: [&str; 3] = ["lastPrompt", "lastPromptAt", "terminal"];
+const STICKY_EXTENSIONS: [&str; 4] = [
+    "lastPrompt",
+    "lastPromptAt",
+    "terminal",
+    crate::hook::approval::PROMPT_EXTENSION,
+];
 
 /// A job as published: its own wire shape plus the timeline the hub keeps for it.
 ///
@@ -522,6 +527,10 @@ impl JobStore {
             })
             .map(|job| job.id.clone())
             .collect()
+    }
+
+    pub(crate) fn live_job(&self, id: &str) -> Option<&Job> {
+        self.jobs.get(id)
     }
 
     /// Stored UI slot for `id`, when the row recorded one.

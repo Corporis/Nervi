@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use crate::sse::ChangeSignal;
 
-use super::activity::{Activity, ActivityReport};
+use super::activity::{Activity, ActivityReport, SURFACE_SILENT};
 use super::opening::Openings;
 use super::refcount::{Presence, Subscription, Watchers};
 
@@ -29,8 +29,10 @@ pub struct SurfaceRoster {
 struct Inner {
     clients: HashMap<u64, Client>,
     preferences: HashMap<String, ClientPreferences>,
-    /// The desktop surface's last report of the person at this machine.
+    /// What was last seen of the person at this machine.
     activity: Option<Activity>,
+    /// When a desktop surface last said so itself.
+    surface_reported: Option<Instant>,
     /// Open requests on their way to the connections that open for others.
     openings: Openings,
 }
@@ -61,6 +63,7 @@ impl SurfaceRoster {
                 clients: HashMap::new(),
                 preferences: HashMap::new(),
                 activity: None,
+                surface_reported: None,
                 openings: Openings::default(),
             })),
             next_id: Arc::new(AtomicU64::new(1)),
@@ -179,6 +182,23 @@ impl SurfaceRoster {
     /// an instance that hears only while the person is away and has just
     /// become so is owed what still waits for them: one frame is raised.
     pub fn report_activity(&self, report: ActivityReport, now: Instant) {
+        self.lock().surface_reported = Some(now);
+        self.note_activity(report, now);
+    }
+
+    /// The hub's own look at the machine, `read` only while no surface
+    /// reports: a surface hears of a lock at once, and its word stands.
+    pub fn watch_activity(&self, read: impl FnOnce() -> Option<ActivityReport>, now: Instant) {
+        let reported = self.lock().surface_reported;
+        if reported.is_some_and(|at| now.saturating_duration_since(at) < SURFACE_SILENT) {
+            return;
+        }
+        if let Some(report) = read() {
+            self.note_activity(report, now);
+        }
+    }
+
+    fn note_activity(&self, report: ActivityReport, now: Instant) {
         let left = {
             let mut inner = self.lock();
             let before = inner.away_instances(now);
@@ -592,6 +612,23 @@ mod tests {
         roster.report_activity(report(false, 1.0), now);
         roster.report_activity(report(false, 200.0), now);
         assert!(changes.take(), "input stopped: away");
+    }
+
+    #[test]
+    fn the_hub_looks_for_itself_only_while_no_surface_reports() {
+        let roster = SurfaceRoster::new(ChangeSignal::new());
+        let now = Instant::now();
+        let idle = |at| roster.activity_json(at)["idleSeconds"].clone();
+        roster.watch_activity(|| None, now);
+        assert!(roster.activity_json(now).is_null(), "nothing to read here");
+        roster.watch_activity(|| Some(report(false, 1.0)), now);
+        assert_eq!(idle(now), 1.0);
+        roster.report_activity(report(false, 2.0), now);
+        roster.watch_activity(|| Some(report(false, 3.0)), now);
+        assert_eq!(idle(now), 2.0, "the surface's word stands");
+        let later = now + SURFACE_SILENT;
+        roster.watch_activity(|| Some(report(false, 4.0)), later);
+        assert_eq!(idle(later), 4.0, "the surface is gone");
     }
 
     #[test]

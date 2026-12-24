@@ -120,14 +120,32 @@ impl Broadcaster {
     /// Coalesce changes into frames until the runtime drops this task.
     pub async fn pump(self: Arc<Self>) {
         loop {
-            self.changes.woken().await;
-            if !self.changes.take() {
-                // A leftover notification from a change an earlier frame
-                // already carried.
-                continue;
+            tokio::select! {
+                () = self.changes.woken() => {
+                    if !self.changes.take() {
+                        // A leftover notification from a change an earlier
+                        // frame already carried.
+                        continue;
+                    }
+                    tokio::time::sleep(self.window).await;
+                }
+                // A state stood long enough to tell, with no change to say so.
+                () = self.settled() => {}
             }
-            tokio::time::sleep(self.window).await;
             self.publish();
+        }
+    }
+
+    /// Until a state that is settling has settled; for ever with none.
+    async fn settled(&self) {
+        let due = self
+            .notifications
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .due_in(std::time::Instant::now());
+        match due {
+            Some(wait) => tokio::time::sleep(wait).await,
+            None => std::future::pending().await,
         }
     }
 

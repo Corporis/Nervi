@@ -1,8 +1,45 @@
 use nervi_hub::{
-    lifecycle::ActivityReport, lifecycle::SurfaceRoster, lifecycle::roster::ClientPreferences,
-    notification::Notifications, projection::project_json, sse::ChangeSignal,
+    lifecycle::ActivityReport,
+    lifecycle::SurfaceRoster,
+    lifecycle::roster::ClientPreferences,
+    notification::{self, SETTLE},
+    projection::project_json,
+    sse::ChangeSignal,
 };
-use serde_json::json;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+/// The hub's notifications, each frame shown until what it says has settled:
+/// these tests are about who hears of a state, not how long it must stand.
+#[derive(Default)]
+struct Notifications(notification::Notifications);
+impl Notifications {
+    fn evaluate(&mut self, jobs: &Value, roster: &SurfaceRoster) -> Vec<Value> {
+        self.evaluate_frame(jobs, &json!([]), roster)
+    }
+    fn evaluate_frame(
+        &mut self,
+        jobs: &Value,
+        departed: &Value,
+        roster: &SurfaceRoster,
+    ) -> Vec<Value> {
+        self.evaluate_frame_at(jobs, departed, roster, Instant::now())
+    }
+    fn evaluate_frame_at(
+        &mut self,
+        jobs: &Value,
+        departed: &Value,
+        roster: &SurfaceRoster,
+        now: Instant,
+    ) -> Vec<Value> {
+        let mut events = self.0.evaluate_frame_at(jobs, departed, roster, now);
+        events.extend(
+            self.0
+                .evaluate_frame_at(jobs, departed, roster, now + SETTLE),
+        );
+        events
+    }
+}
 fn preferences(enabled: bool) -> ClientPreferences {
     serde_json::from_value(json!({"enabled":enabled})).unwrap()
 }
@@ -376,4 +413,128 @@ fn an_ask_still_waiting_reaches_an_away_instance_once_the_person_leaves() {
     roster.report_activity(activity(true, 0.0), past);
     let asked = notifications.evaluate_frame_at(&ask("required"), &json!([]), &roster, past);
     assert_eq!(targets_of(&asked), [json!("mac"), json!("phone")]);
+}
+
+#[test]
+fn a_state_gone_before_it_settles_is_never_told() {
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    let _cordis = roster.subscribe_client("cordis", "cordis", true);
+    let mut policy = notification::Notifications::default();
+    let start = Instant::now();
+    let mut at = |jobs: &Value, seconds: u64| {
+        let now = start + Duration::from_secs(seconds);
+        let told = policy
+            .evaluate_frame_at(jobs, &json!([]), &roster, now)
+            .len();
+        (told, policy.due_in(now))
+    };
+    let running = turn("tool", "2026-01-01T00:00:00Z");
+    assert_eq!(at(&ask("required"), 0), (0, Some(SETTLE)));
+    assert_eq!(at(&ask("required"), 9), (0, Some(Duration::from_secs(1))));
+    assert_eq!(at(&running, 9), (0, None), "answered: nothing is due");
+    // Back again: it stands from now, not from the first time.
+    assert_eq!(at(&ask("required"), 11), (0, Some(SETTLE)));
+    assert_eq!(at(&ask("required"), 20).0, 0);
+    assert_eq!(at(&ask("required"), 21), (1, None), "told once it stood");
+    assert_eq!(at(&ask("required"), 40), (0, None));
+}
+
+/// Claude Code's events in one session, `(seconds, payload)`, evaluated every
+/// second up to `until`: when somebody was told, and of what.
+fn told(events: &[(u64, Value)], until: u64) -> Vec<(u64, String)> {
+    let clock = std::sync::Arc::new(nervi_hub::clock::SystemClock);
+    let probe = std::sync::Arc::new(nervi_hub::state::SignalProbe);
+    let mut store = nervi_hub::state::JobStore::new(clock, "mac".into(), probe);
+    let mut slots = nervi_hub::hook::SlotMap::new();
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    let _cordis = roster.subscribe_client("cordis", "cordis", true);
+    let mut policy = notification::Notifications::default();
+    let start = Instant::now();
+    let mut told = Vec::new();
+    for second in 0..=until {
+        for (_, event) in events.iter().filter(|(at, _)| *at == second) {
+            let mut event = event.clone();
+            event["session_id"] = json!("s");
+            nervi_hub::hook::apply(
+                &mut store,
+                &mut slots,
+                nervi_hub::hook::Producer::Claude,
+                &event,
+            );
+        }
+        let now = start + Duration::from_secs(second);
+        let jobs = store.jobs_json();
+        for event in policy.evaluate_frame_at(&jobs, &json!([]), &roster, now) {
+            told.push((second, event["body"].as_str().unwrap().to_owned()));
+        }
+    }
+    told
+}
+fn request(tool: &str, mode: &str) -> Value {
+    json!({"hook_event_name":"PermissionRequest","tool_name":tool,"permission_mode":mode,"tool_input":{"a":1}})
+}
+fn still_waits() -> Value {
+    json!({"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"})
+}
+fn after(event: &str, tool: &str) -> Value {
+    json!({"hook_event_name":event,"tool_name":tool})
+}
+
+#[test]
+fn a_failed_command_is_never_told() {
+    let failed = after("PostToolUseFailure", "Bash");
+    assert!(told(&[(0, failed)], 60).is_empty());
+    let stopped = json!({"hook_event_name":"StopFailure","error":"overloaded"});
+    assert_eq!(told(&[(0, stopped)], 60), [(10, "overloaded".to_owned())]);
+}
+
+#[test]
+fn a_prompt_nobody_answers_is_told_with_its_command() {
+    let events = [(0, request("Bash", "default")), (6, still_waits())];
+    assert_eq!(told(&events, 400), [(10, "Bash: {\"a\":1}".to_owned())]);
+}
+
+#[test]
+fn a_command_allowed_at_once_is_not_told_while_it_runs() {
+    let events = [
+        (0, request("Bash", "default")),
+        (200, after("PostToolUse", "Bash")),
+    ];
+    assert!(told(&events, 400).is_empty());
+}
+
+#[test]
+fn a_prompt_that_refuses_by_itself_is_not_told() {
+    let bypass = "bypassPermissions";
+    // Another tool of the same turn ends in between.
+    let events = [
+        (0, request("Bash", bypass)),
+        (3, after("PostToolUse", "Read")),
+        (6, still_waits()),
+        (120, after("PostToolUseFailure", "Bash")),
+    ];
+    assert!(told(&events, 400).is_empty());
+    for question in ["AskUserQuestion", "ExitPlanMode"] {
+        let events = [(0, request(question, bypass)), (6, still_waits())];
+        assert_eq!(told(&events, 400).len(), 1, "{question}");
+        assert_eq!(told(&events, 400)[0].0, 10, "{question}");
+    }
+}
+
+#[test]
+fn an_ask_that_should_have_gone_by_is_told_after_all() {
+    let events = [(0, request("Bash", "default"))];
+    assert_eq!(told(&events, 400).len(), 1);
+    assert_eq!(told(&events, 400)[0].0, 300);
+}
+
+#[test]
+fn an_ended_job_is_told_at_once() {
+    let roster = SurfaceRoster::new(ChangeSignal::new());
+    let _mac = roster.subscribe_client("macos", "mac", true);
+    let ended = json!([project_json(
+        json!({"id":"codex:end","lifecycle":"ended","outcome":"failure"})
+    )]);
+    let events = notification::Notifications::default().evaluate_frame(&json!([]), &ended, &roster);
+    assert_eq!(events.len(), 1, "a departed job is in one frame only");
 }
