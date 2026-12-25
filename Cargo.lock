@@ -3670,6 +3670,7 @@ dependencies = [
  "nervi-platform",
  "nervi-surface-core",
  "opener",
+ "png",
  "serde",
  "serde_json",
  "tauri-winrt-notification",
