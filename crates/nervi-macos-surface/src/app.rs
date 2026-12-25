@@ -11,8 +11,8 @@ use std::{
 };
 
 use gpui::{
-    ActivationPolicy, App, AppContext, Bounds, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions, px, size,
+    ActivationPolicy, App, AppContext, Bounds, Render, WindowBounds, WindowKind, WindowOptions, px,
+    size,
 };
 use nervi_surface_core::{
     action::RowAction,
@@ -41,6 +41,7 @@ use crate::panel::{
 use crate::panel_icons::PanelIcons;
 use crate::preferences::Preferences;
 use crate::ribbon::{FRAME_INTERVAL, Ribbon};
+use crate::settings::corporis_window::{Slot, open_window};
 use crate::settings_watch;
 use crate::tray_menu::{SIZE as MENU_SIZE, TrayMenu};
 
@@ -69,7 +70,7 @@ enum TrayCommand {
 
 struct Surface {
     tray: TrayIcon,
-    menu: Option<WindowHandle<TrayMenu>>,
+    menu: Slot<TrayMenu>,
     /// The hover text the menu bar item shows now.
     tooltip: String,
     snapshot: Arc<JobsSnapshot>,
@@ -80,7 +81,9 @@ struct Surface {
     /// Repaint failures can repeat every frame; log them once per window.
     ribbon_errors: Throttle,
     visibility_errors: Throttle,
-    panel: Option<WindowHandle<Panel>>,
+    panel: Slot<Panel>,
+    /// The job to show in the panel once it has opened.
+    reveal: Option<String>,
     /// When losing focus last closed the panel.
     dismissed: Option<Instant>,
     /// The status item last clicked; each display's menu bar has its own.
@@ -199,7 +202,7 @@ fn install_surface(
     let tray = create_tray(commands, icon, &tooltip)?;
     cx.set_global(Surface {
         tray,
-        menu: None,
+        menu: Slot::Empty,
         tooltip,
         ribbon,
         ribbon_ticking: false,
@@ -208,7 +211,8 @@ fn install_surface(
         ribbon_errors: Throttle::default(),
         visibility_errors: Throttle::default(),
         snapshot,
-        panel: None,
+        panel: Slot::Empty,
+        reveal: None,
         dismissed: None,
         clicked: None,
         store: store.clone(),
@@ -318,13 +322,9 @@ fn hub_locator() -> HubLocator<FileProbe> {
 fn toggle_panel(cx: &mut App, rect: Rect) {
     let surface = cx.global_mut::<Surface>();
     surface.clicked = Some(rect);
-    let panel = surface.panel.take();
+    let panel = std::mem::replace(&mut surface.panel, Slot::Empty);
     let dismissed = surface.dismissed.take();
-    let closed = panel.is_some_and(|panel| {
-        panel
-            .update(cx, |_, window, _| window.remove_window())
-            .is_ok()
-    });
+    let closed = close(panel, cx);
     // The click that closed the panel must not immediately reopen it.
     if !closed && can_reopen(dismissed, Instant::now()) {
         show_panel(cx);
@@ -354,12 +354,7 @@ fn log_panics() {
 /// The global shortcut: close the panel if it is open, else open it and
 /// bring Nervi forward so the keyboard reaches it.
 fn shortcut_pressed(cx: &mut App) {
-    if panel_open(cx) {
-        let panel = cx.global_mut::<Surface>().panel.take();
-        if let Some(panel) = panel {
-            // Already gone is as good as closed.
-            let _ = panel.update(cx, |_, window, _| window.remove_window());
-        }
+    if close_panel(cx) {
         return;
     }
     cx.activate(true);
@@ -367,8 +362,25 @@ fn shortcut_pressed(cx: &mut App) {
 }
 
 /// Redraw the panel, if it is open, with the colours as they are now.
+/// Close the window of `slot`, or keep it from opening; whether there was one.
+fn close<V: Render + 'static>(slot: Slot<V>, cx: &mut App) -> bool {
+    match slot {
+        Slot::Empty => false,
+        // Dropped with the slot, the request opens nothing.
+        Slot::Opening(_) => true,
+        Slot::Open(window) => window
+            .update(cx, |_, window, _| window.remove_window())
+            .is_ok(),
+    }
+}
+
+fn close_panel(cx: &mut App) -> bool {
+    let panel = std::mem::replace(&mut cx.global_mut::<Surface>().panel, Slot::Empty);
+    close(panel, cx)
+}
+
 fn redraw_panel(cx: &mut App) {
-    if let Some(panel) = cx.global::<Surface>().panel {
+    if let Some(panel) = cx.global::<Surface>().panel.window() {
         // Gone is as good as redrawn.
         let _ = panel.update(cx, |_, _, cx| cx.notify());
     }
@@ -379,6 +391,7 @@ fn redraw_panel(cx: &mut App) {
 pub(crate) fn panel_open(cx: &mut App) -> bool {
     cx.global::<Surface>()
         .panel
+        .window()
         .is_some_and(|panel| panel.update(cx, |_, _, _| ()).is_ok())
 }
 
@@ -386,15 +399,12 @@ pub(crate) fn panel_open(cx: &mut App) -> bool {
 pub(crate) fn panel_dismissed(cx: &mut App) {
     let surface = cx.global_mut::<Surface>();
     surface.dismissed = Some(Instant::now());
-    surface.panel = None;
+    surface.panel = Slot::Empty;
 }
 
 fn show_menu(cx: &mut App, rect: Rect) {
-    if let Some(menu) = cx.global_mut::<Surface>().menu.take()
-        && menu
-            .update(cx, |_, window, _| window.remove_window())
-            .is_ok()
-    {
+    let menu = std::mem::replace(&mut cx.global_mut::<Surface>().menu, Slot::Empty);
+    if close(menu, cx) {
         return;
     }
     let surface = cx.global::<Surface>();
@@ -408,7 +418,7 @@ fn show_menu(cx: &mut App, rect: Rect) {
         ),
     };
     cx.activate(true);
-    let menu = cx.open_window(
+    let opening = open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id,
@@ -419,12 +429,16 @@ fn show_menu(cx: &mut App, rect: Rect) {
             is_minimizable: false,
             ..Default::default()
         },
+        cx,
         |window, cx| cx.new(|cx| TrayMenu::new(title, window, cx)),
+        |opened, cx| {
+            cx.global_mut::<Surface>().menu = opened.map(Slot::Open).unwrap_or_else(|error| {
+                tracing::error!(%error, "cannot open the tray menu");
+                Slot::Empty
+            });
+        },
     );
-    match menu {
-        Ok(menu) => cx.global_mut::<Surface>().menu = Some(menu),
-        Err(error) => tracing::error!(%error,"cannot open the tray menu"),
-    }
+    cx.global_mut::<Surface>().menu = Slot::Opening(opening);
 }
 
 fn create_tray(
@@ -467,7 +481,7 @@ fn update_snapshot(snapshot: Arc<JobsSnapshot>, cx: &mut App) {
     let since = offline_since(previous, surface.snapshot.offline, &snapshot, now);
     let changed = surface.ribbon.replace(&snapshot, now, motion);
     surface.snapshot = Arc::clone(&snapshot);
-    let panel = surface.panel;
+    let panel = surface.panel.window();
     cx.set_global(OfflineSince(since));
     update_tooltip(cx);
     if since.is_some() && previous.is_none() {
@@ -481,7 +495,7 @@ fn update_snapshot(snapshot: Arc<JobsSnapshot>, cx: &mut App) {
             .update(cx, |panel, _, cx| panel.replace_snapshot(snapshot, cx))
             .is_err()
     {
-        cx.global_mut::<Surface>().panel = None;
+        cx.global_mut::<Surface>().panel = Slot::Empty;
     }
     keep_awake::update(cx);
     crate::settings::snapshot_changed(cx);
@@ -496,7 +510,7 @@ fn update_tooltip(cx: &mut App) {
     }
     match surface.tray.set_tooltip(Some(&text)) {
         Ok(()) => {
-            let menu = surface.menu;
+            let menu = surface.menu.window();
             surface.tooltip = text;
             let title = headline(&surface.tooltip);
             if let Some(menu) = menu {
@@ -518,10 +532,13 @@ fn update_tooltip_after_grace(cx: &mut App) {
 }
 
 pub(crate) fn show_panel(cx: &mut App) {
-    let Some(panel) = cx.try_global::<Surface>().map(|surface| surface.panel) else {
+    let Some(surface) = cx.try_global::<Surface>() else {
         return;
     };
-    if let Some(panel) = panel
+    if matches!(surface.panel, Slot::Opening(_)) {
+        return;
+    }
+    if let Some(panel) = surface.panel.window()
         && panel
             .update(cx, |_, window, _| window.activate_window())
             .is_ok()
@@ -540,7 +557,7 @@ pub(crate) fn show_panel(cx: &mut App) {
         }
     };
 
-    match cx.open_window(
+    let opening = open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id,
@@ -551,23 +568,30 @@ pub(crate) fn show_panel(cx: &mut App) {
             is_minimizable: false,
             ..Default::default()
         },
+        cx,
         |window, cx| {
             window.set_window_title(PANEL_TITLE);
             cx.new(|cx| Panel::new(snapshot, window, cx))
         },
-    ) {
-        Ok(panel) => cx.global_mut::<Surface>().panel = Some(panel),
-        Err(error) => tracing::error!(%error, "cannot open the panel"),
-    }
+        |opened, cx| {
+            let surface = cx.global_mut::<Surface>();
+            surface.panel = opened.map(Slot::Open).unwrap_or_else(|error| {
+                tracing::error!(%error, "cannot open the panel");
+                Slot::Empty
+            });
+            if let Some(id) = surface.reveal.take() {
+                reveal_in_panel(cx, &id);
+            }
+        },
+    );
+    let surface = cx.global_mut::<Surface>();
+    surface.panel = Slot::Opening(opening);
+    surface.reveal = None;
 }
 
 pub(crate) fn show_settings(cx: &mut App) {
     crate::settings::show(cx);
-    let panel = cx.global_mut::<Surface>().panel.take();
-    if let Some(panel) = panel {
-        // Already gone is as good as closed.
-        let _ = panel.update(cx, |_, window, _| window.remove_window());
-    }
+    close_panel(cx);
 }
 
 /// Reconnect to the hub now instead of waiting out the reader's backoff;
@@ -652,14 +676,18 @@ pub(crate) fn open_from_notification(cx: &mut App, job_id: Option<String>) {
 }
 
 fn reveal_in_panel(cx: &mut App, job_id: &str) {
-    let Some(panel) = cx.global::<Surface>().panel else {
+    let surface = cx.global_mut::<Surface>();
+    if matches!(surface.panel, Slot::Opening(_)) {
+        surface.reveal = Some(job_id.to_owned());
+    }
+    let Some(panel) = surface.panel.window() else {
         return;
     };
     if panel
         .update(cx, |panel, _, cx| panel.reveal(job_id, cx))
         .is_err()
     {
-        cx.global_mut::<Surface>().panel = None;
+        cx.global_mut::<Surface>().panel = Slot::Empty;
     }
 }
 

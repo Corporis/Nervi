@@ -19,9 +19,9 @@ serde_json = "1"
 time = { version = "0.3", features = ["local-offset"] }
 
 [target.'cfg(windows)'.dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", default-features = false }
-gpui_wgpu = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", optional = true, features = ["test-support"] }
-gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", default-features = false }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa", default-features = false }
+gpui_wgpu = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa", optional = true, features = ["test-support"] }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa", default-features = false }
 async-channel = "2"
 tray-icon = { version = "0.25.1", default-features = false }
 windows-registry = "0.6"
@@ -35,5 +35,5 @@ clipboard-win = "5.4"
 tracing = "0.1"
 
 [target.'cfg(windows)'.dev-dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", default-features = false, features = ["test-support"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa", default-features = false, features = ["test-support"] }
 nervi-surface-core = { path = "../nervi-surface-core", features = ["testkit"] }

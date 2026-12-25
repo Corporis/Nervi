@@ -30,7 +30,7 @@ Nervi's release number is the Cargo workspace's `version`; see
 - With the bundled helper allowed once in Login Items, a closed lid stays
   awake too, on battery as well, with a sound when it closes. First run asks.
 - The demo build job is `cargo build Nervi`.
-- Built on GPUI v1.32.0, as Cordis and Oculi are.
+- Built on the GPUI of Zed v1.33.0, as Cordis and Oculi are.
 
 ### Hub
 

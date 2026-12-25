@@ -8,7 +8,7 @@
 mod controls;
 mod corporis_form;
 mod corporis_group;
-mod corporis_window;
+pub(crate) mod corporis_window;
 mod general;
 mod hosts;
 mod machines;
@@ -24,8 +24,8 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, Context, FocusHandle, Global, KeyDownEvent, Render, Task, Window,
-    WindowHandle, img, prelude::*, px,
+    AnyElement, App, Context, FocusHandle, Global, KeyDownEvent, Render, Task, Window, img,
+    prelude::*, px,
 };
 #[cfg(target_os = "macos")]
 use objc2_app_kit::NSWorkspace;
@@ -120,23 +120,32 @@ pub(crate) struct SettingsWindow {
     poll: Option<Task<()>>,
 }
 
-struct Open(WindowHandle<SettingsWindow>);
+struct Open(corporis_window::Slot<SettingsWindow>);
 
 impl Global for Open {}
 
 /// Bring Settings forward on `section`.
 pub(crate) fn show_section(cx: &mut App, section: Section) {
-    show(cx);
-    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
-        // Gone again already is as good as shown.
-        let _ = handle.update(cx, |this, _, cx| this.choose(section, cx));
-    }
+    show_on(Some(section), cx);
 }
 
 /// Bring Settings forward, opening it if it is not open.
 pub(crate) fn show(cx: &mut App) {
-    let existing = cx.try_global::<Open>().map(|open| open.0);
+    show_on(None, cx);
+}
+
+fn show_on(section: Option<Section>, cx: &mut App) {
+    use corporis_window::Slot;
+    let open = cx.try_global::<Open>().map(|open| &open.0);
+    if section.is_none() && matches!(open, Some(Slot::Opening(_))) {
+        return;
+    }
+    let existing = open.and_then(Slot::window);
     if corporis_window::activate(existing, cx) {
+        if let (Some(handle), Some(section)) = (existing, section) {
+            // Gone again already is as good as shown.
+            let _ = handle.update(cx, |this, _, cx| this.choose(section, cx));
+        }
         return;
     }
     let options = corporis_window::SettingsWindow {
@@ -146,12 +155,22 @@ pub(crate) fn show(cx: &mut App) {
         opaque: opaque_required(),
         traffic_lights: Some((16., 18.)),
     };
-    match options.open(cx, SettingsWindow::new) {
-        Ok(handle) => {
-            cx.set_global(Open(handle));
+    let build = move |window: &mut Window, cx: &mut Context<SettingsWindow>| {
+        let mut this = SettingsWindow::new(window, cx);
+        if let Some(section) = section {
+            this.choose(section, cx);
         }
-        Err(error) => tracing::error!(%error, "cannot open Settings"),
-    }
+        this
+    };
+    let opening = options.open(cx, build, |opened, cx| {
+        let slot = opened.map(Slot::Open).unwrap_or_else(|error| {
+            tracing::error!(%error, "cannot open Settings");
+            Slot::Empty
+        });
+        cx.set_global(Open(slot));
+    });
+    // One still opening on another section is dropped here, and never opens.
+    cx.set_global(Open(Slot::Opening(opening)));
 }
 
 /// The blob as last read: parsed once per change, not once per render.
@@ -177,14 +196,14 @@ pub(crate) fn reload(cx: &mut App) {
 
 /// Redraw Settings, if it is open (gone is as good as redrawn).
 pub(crate) fn refresh(cx: &mut App) {
-    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
+    if let Some(handle) = cx.try_global::<Open>().and_then(|open| open.0.window()) {
         let _ = handle.update(cx, |_, _, cx| cx.notify());
     }
 }
 
 /// Refresh the ribbon preview and the producers seen by Notifications.
 pub(crate) fn snapshot_changed(cx: &mut App) {
-    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
+    if let Some(handle) = cx.try_global::<Open>().and_then(|open| open.0.window()) {
         let _ = handle.update(cx, |this, _, cx| {
             if matches!(this.section, Section::Notifications | Section::Appearance) {
                 cx.notify();
