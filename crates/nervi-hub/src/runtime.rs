@@ -8,7 +8,7 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
 use crate::http::{self, HubState, StreamState};
-use crate::lifecycle::{RosterGuard, SurfaceRoster};
+use crate::lifecycle::{ActivityReport, RosterGuard, SurfaceRoster};
 use crate::sse::{Broadcaster, ChangeSignal};
 use crate::state::JobStore;
 
@@ -54,6 +54,7 @@ impl HubRuntime {
                 Maintenance {
                     store: Arc::clone(&store),
                     changes: changes.clone(),
+                    roster: roster.clone(),
                     period: Self::MAINTENANCE_PERIOD,
                 }
                 .run(),
@@ -162,12 +163,21 @@ impl Drop for HubRuntime {
     }
 }
 
+/// The person at this machine, where the OS says.
+fn at_this_machine() -> Option<ActivityReport> {
+    nervi_platform::presence::read().map(|seen| ActivityReport {
+        locked: seen.locked,
+        idle_seconds: seen.idle_seconds,
+    })
+}
+
 /// The upkeep every hub does on a timer: expire stale requests, close rows
-/// whose producer process is gone, and publish a frame when either changed
-/// something.
+/// whose producer process is gone, publish a frame when either changed
+/// something, and see whether the person is at this machine.
 struct Maintenance {
     store: Arc<Mutex<JobStore>>,
     changes: ChangeSignal,
+    roster: SurfaceRoster,
     period: Duration,
 }
 
@@ -179,6 +189,8 @@ impl Maintenance {
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
+            self.roster
+                .watch_activity(at_this_machine, std::time::Instant::now());
             let changed = self
                 .store
                 .lock()

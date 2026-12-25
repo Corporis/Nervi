@@ -30,12 +30,12 @@ through the person's own iCloud to every iPhone with Cordis signed in to the
 same Apple ID. Nervi.app's Settings ▸ Notifications ▸ iPhone turns it off
 (`notifyPhoneWhenAway`) and sets Away After (`awayAfterMinutes`, 1–30
 minutes). An Ask or finished turn still waiting when the person leaves
-reaches the iPhone then, once. Lock and idle come from Nervi.app; without
-it, the hub counts the person as away. Each notice names the job's terminal
+reaches the iPhone then, once. Lock and idle come from Nervi.app, or from the
+hub's own look at the Mac while Nervi.app is not running. Each notice names the job's terminal
 (`extensions.terminal`, as Open uses it), so tapping it on the iPhone opens
 that machine's saved host in Cordis and selects the agent's tmux pane. An
-agent in a Mac terminal has nothing the phone can reach: the tap opens
-Cordis.
+agent in one of the Mac's own Cordis tabs opens through the Mac, while Cordis
+there offers its terminals to other devices.
 
 The status ribbon is the macOS one: the same weights, length curve, motion
 style and colours (lifted 4% toward white on a dark background), sent as

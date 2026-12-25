@@ -6,12 +6,12 @@
     "summary": "Failed: Bash"
   },
   "attention": {
-    "level": "informational",
-    "reason": "failure",
-    "title": "Bash failed",
+    "level": "none",
+    "reason": null,
+    "title": null,
     "summary": null
   },
-  "health": "degraded",
+  "health": "ok",
   "outcome": null,
   "ended": false,
   "end_reason": null

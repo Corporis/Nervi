@@ -3,12 +3,26 @@ use crate::lifecycle::SurfaceRoster;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+
+/// How long a state stands before anyone is told. Agents pass through some
+/// for a moment — a turn that ends and goes straight on, an approval answered
+/// by a rule — and one gone by then was never news.
+pub const SETTLE: Duration = Duration::from_secs(10);
+/// The same for an ask that may well go by without the person
+/// (`attention.deferrable`): long enough that it did, yet one that stands
+/// after all is told.
+pub const SETTLE_DEFERRABLE: Duration = Duration::from_secs(5 * 60);
+
 #[derive(Default)]
 pub struct Notifications {
     previous: HashMap<(String, String), u64>,
     fired: HashMap<(String, String, u64), Instant>,
     /// Held for want of any executor, so the log says so once, not per frame.
     held: HashSet<(String, String, u64)>,
+    /// Since when each state not yet told has stood, without a break.
+    standing: HashMap<(String, String, u64), Instant>,
+    /// When the next of them will have stood long enough.
+    due: Option<Instant>,
     /// The instances each still-standing notification reached. One that
     /// hears only while the person is away (`deliverWhen: away`) and was
     /// passed over because they were here hears it once they leave, while
@@ -20,6 +34,12 @@ pub struct Notifications {
 /// The `(instance, connection, sound)` a notification goes to.
 type Target = (String, u64, bool);
 impl Notifications {
+    /// How long until a state now settling is due, if one is: no change
+    /// brings a frame for it, so the caller evaluates again then.
+    pub fn due_in(&self, now: Instant) -> Option<Duration> {
+        self.due.map(|due| due.saturating_duration_since(now))
+    }
+
     pub fn evaluate(&mut self, jobs: &Value, roster: &SurfaceRoster) -> Vec<Value> {
         self.evaluate_frame(jobs, &json!([]), roster)
     }
@@ -42,6 +62,8 @@ impl Notifications {
             .retain(|_, t| now.duration_since(*t) < Duration::from_secs(120));
         let mut next = HashMap::new();
         let mut held = HashSet::new();
+        let mut standing = HashMap::new();
+        let mut due: Option<Instant> = None;
         let mut reached = HashMap::new();
         let mut events = Vec::new();
         for job in jobs
@@ -105,6 +127,23 @@ impl Notifications {
                     }
                     continue;
                 }
+                let since = self.standing.get(&fired).copied().unwrap_or(now);
+                standing.insert(fired.clone(), since);
+                // An ended job does not change its mind, and is shown once.
+                let deferrable = kind == "ask" && job["attention"]["deferrable"] == true;
+                let settles = since
+                    + if deferrable {
+                        SETTLE_DEFERRABLE
+                    } else {
+                        SETTLE
+                    };
+                if job["lifecycle"] != "ended" && now < settles {
+                    due = Some(due.map_or(settles, |due| due.min(settles)));
+                    if let Some(old) = self.previous.get(&key) {
+                        next.insert(key, *old);
+                    }
+                    continue;
+                }
                 let Some(targets) = roster.targets(job, rank, kind, now) else {
                     if !self.held.contains(&fired) {
                         tracing::info!(
@@ -120,6 +159,7 @@ impl Notifications {
                     }
                     continue;
                 };
+                standing.remove(&fired);
                 self.fired.insert(fired.clone(), now);
                 next.insert(key, rank);
                 reached.insert(
@@ -134,6 +174,8 @@ impl Notifications {
         }
         self.previous = next;
         self.held = held;
+        self.standing = standing;
+        self.due = due;
         self.reached = reached;
         events
     }

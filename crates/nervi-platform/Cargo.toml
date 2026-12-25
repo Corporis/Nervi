@@ -13,7 +13,7 @@ repository.workspace = true
 # an inner `#[allow]` — that is the point of it. This crate's process probes
 # call the OS (Win32 `OpenProcess`/`GetExitCodeProcess`, macOS `proc_pidinfo`),
 # so it restates the workspace lints with `deny` instead and carries audited
-# `#[allow(unsafe_code)]`s in the process and thermal probes. The root manifest lists the
+# `#[allow(unsafe_code)]`s in the process, presence and thermal probes. The root manifest lists the
 # other crates that call the OS directly.
 #
 # Restate any lint added to `[workspace.lints.rust]` here too.
@@ -29,6 +29,11 @@ percent-encoding = "2"
 [target.'cfg(unix)'.dependencies]
 # `kill(pid, 0)` without hand-rolled FFI.
 rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The login session's dictionary, for `presence`. What Nervi.app already uses.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSString", "NSValue"] }
 
 [target.'cfg(windows)'.dependencies]
 # `OpenProcess` / `GetExitCodeProcess`. Already in the lock file as a

@@ -6,6 +6,9 @@
 //! per section. The detail is one centred column of grouped cards.
 
 mod controls;
+mod corporis_form;
+mod corporis_group;
+pub(crate) mod corporis_window;
 mod general;
 mod hosts;
 mod machines;
@@ -21,10 +24,8 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, ElementId, FocusHandle, FontWeight, Global,
-    KeyDownEvent, Render, Role, SharedString, Task, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img,
-    point, prelude::*, px, size,
+    AnyElement, App, Context, FocusHandle, Global, KeyDownEvent, Render, Task, Window, img,
+    prelude::*, px,
 };
 #[cfg(target_os = "macos")]
 use objc2_app_kit::NSWorkspace;
@@ -32,7 +33,7 @@ use serde_json::Value;
 
 pub(crate) use self::machines::{Health, Machine};
 use self::{
-    controls::{BODY, FOOTNOTE, icon},
+    corporis_form::{Form, Tab},
     stored::Stored,
     theme::Theme,
 };
@@ -45,12 +46,8 @@ use crate::{
 const TITLE: &str = "Nervi Settings";
 pub(crate) const SIZE: (f32, f32) = (720., 670.);
 pub(crate) const MIN_SIZE: (f32, f32) = (600., 420.);
-pub(crate) const SIDEBAR: f32 = 178.;
-/// Clear of the traffic lights, which sit in the sidebar's top.
-const SIDEBAR_TOP: f32 = 52.;
-const COLUMN: f32 = 600.;
-const COLUMN_INSET: f32 = 20.;
-const GROUP_GAP: f32 = 16.;
+#[cfg(feature = "snapshot")]
+pub(crate) use corporis_form::SIDEBAR;
 
 /// How often the Machines page asks the hub again while it shows.
 const MACHINE_POLL: Duration = Duration::from_secs(3);
@@ -123,58 +120,57 @@ pub(crate) struct SettingsWindow {
     poll: Option<Task<()>>,
 }
 
-struct Open(WindowHandle<SettingsWindow>);
+struct Open(corporis_window::Slot<SettingsWindow>);
 
 impl Global for Open {}
 
 /// Bring Settings forward on `section`.
 pub(crate) fn show_section(cx: &mut App, section: Section) {
-    show(cx);
-    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
-        // Gone again already is as good as shown.
-        let _ = handle.update(cx, |this, _, cx| this.choose(section, cx));
-    }
+    show_on(Some(section), cx);
 }
 
 /// Bring Settings forward, opening it if it is not open.
 pub(crate) fn show(cx: &mut App) {
-    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0)
-        && handle
-            .update(cx, |_, window, _| window.activate_window())
-            .is_ok()
-    {
-        cx.activate(true);
+    show_on(None, cx);
+}
+
+fn show_on(section: Option<Section>, cx: &mut App) {
+    use corporis_window::Slot;
+    let open = cx.try_global::<Open>().map(|open| &open.0);
+    if section.is_none() && matches!(open, Some(Slot::Opening(_))) {
         return;
     }
-    let bounds = Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some(TITLE.into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(px(16.), px(18.))),
-        }),
-        window_background: if opaque_required() {
-            WindowBackgroundAppearance::Opaque
-        } else {
-            WindowBackgroundAppearance::Blurred
-        },
-        window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
-        kind: WindowKind::Normal,
-        focus: true,
-        show: true,
-        ..WindowOptions::default()
-    };
-    match cx.open_window(options, |window, cx| {
-        window.set_window_title(TITLE);
-        cx.new(|cx| SettingsWindow::new(window, cx))
-    }) {
-        Ok(handle) => {
-            cx.set_global(Open(handle));
-            cx.activate(true);
+    let existing = open.and_then(Slot::window);
+    if corporis_window::activate(existing, cx) {
+        if let (Some(handle), Some(section)) = (existing, section) {
+            // Gone again already is as good as shown.
+            let _ = handle.update(cx, |this, _, cx| this.choose(section, cx));
         }
-        Err(error) => tracing::error!(%error, "cannot open Settings"),
+        return;
     }
+    let options = corporis_window::SettingsWindow {
+        title: TITLE,
+        initial: SIZE,
+        minimum: MIN_SIZE,
+        opaque: opaque_required(),
+        traffic_lights: Some((16., 18.)),
+    };
+    let build = move |window: &mut Window, cx: &mut Context<SettingsWindow>| {
+        let mut this = SettingsWindow::new(window, cx);
+        if let Some(section) = section {
+            this.choose(section, cx);
+        }
+        this
+    };
+    let opening = options.open(cx, build, |opened, cx| {
+        let slot = opened.map(Slot::Open).unwrap_or_else(|error| {
+            tracing::error!(%error, "cannot open Settings");
+            Slot::Empty
+        });
+        cx.set_global(Open(slot));
+    });
+    // One still opening on another section is dropped here, and never opens.
+    cx.set_global(Open(Slot::Opening(opening)));
 }
 
 /// The blob as last read: parsed once per change, not once per render.
@@ -200,14 +196,14 @@ pub(crate) fn reload(cx: &mut App) {
 
 /// Redraw Settings, if it is open (gone is as good as redrawn).
 pub(crate) fn refresh(cx: &mut App) {
-    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
+    if let Some(handle) = cx.try_global::<Open>().and_then(|open| open.0.window()) {
         let _ = handle.update(cx, |_, _, cx| cx.notify());
     }
 }
 
 /// Refresh the ribbon preview and the producers seen by Notifications.
 pub(crate) fn snapshot_changed(cx: &mut App) {
-    if let Some(handle) = cx.try_global::<Open>().map(|open| open.0) {
+    if let Some(handle) = cx.try_global::<Open>().and_then(|open| open.0.window()) {
         let _ = handle.update(cx, |this, _, cx| {
             if matches!(this.section, Section::Notifications | Section::Appearance) {
                 cx.notify();
@@ -405,120 +401,24 @@ impl SettingsWindow {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        match keystroke.key.as_str() {
-            "tab" if keystroke.modifiers.shift => window.focus_prev(cx),
-            "tab" => window.focus_next(cx),
-            "escape" if self.menu.is_some() => {
-                self.menu = None;
-                cx.notify();
+        if self.menu.is_some() && matches!(event.keystroke.key.as_str(), "escape" | "up" | "down") {
+            match event.keystroke.key.as_str() {
+                "escape" => {
+                    self.menu = None;
+                    cx.notify();
+                }
+                "up" => window.focus_prev(cx),
+                _ => window.focus_next(cx),
             }
-            // An open pop-up's items are the next Tab stops: arrows walk them.
-            "up" if self.menu.is_some() => window.focus_prev(cx),
-            "down" if self.menu.is_some() => window.focus_next(cx),
-            "w" if keystroke.modifiers.platform => window.remove_window(),
-            "up" | "down" if self.focus.is_focused(window) => {
-                let at = Section::ALL
-                    .iter()
-                    .position(|s| *s == self.section)
-                    .unwrap_or_default();
-                let next = if keystroke.key == "up" {
-                    at.saturating_sub(1)
-                } else {
-                    (at + 1).min(Section::ALL.len() - 1)
-                };
-                self.choose(Section::ALL[next], cx);
-            }
-            _ => return,
+            cx.stop_propagation();
+            return;
         }
-        cx.stop_propagation();
+        if let Some(section) =
+            corporis_form::navigate(event, window, cx, &self.focus, &Section::ALL, self.section)
+        {
+            self.choose(section, cx);
+        }
     }
-
-    fn sidebar(&self, theme: Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let keyboard = self.focus.is_focused(window);
-        let rows = Section::ALL.into_iter().map(|section| {
-            let chosen = section == self.section;
-            let key = format!("section-{}", section.title());
-            div()
-                .id(ElementId::Name(key.clone().into()))
-                .debug_selector(move || key.clone())
-                .role(Role::Tab)
-                .aria_label(section.title())
-                .h(px(32.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .when(chosen && keyboard, |row| {
-                    // Dark on a light accent (yellow, orange, green).
-                    row.bg(theme.accent)
-                        .text_color(crate::panel::theme::on(theme.accent))
-                })
-                .when(chosen && !keyboard, |row| row.bg(theme.selection))
-                .child(icon(
-                    section.glyph(),
-                    18.,
-                    if chosen && keyboard {
-                        crate::panel::theme::on(theme.accent)
-                    } else {
-                        theme.secondary
-                    },
-                ))
-                .child(section.title())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.focus.focus(window, cx);
-                    this.choose(section, cx);
-                }))
-        });
-        div()
-            .id("sidebar")
-            .track_focus(&self.focus)
-            .flex_none()
-            .w(px(SIDEBAR))
-            .h_full()
-            .flex()
-            .flex_col()
-            .bg(theme.sidebar)
-            .border_r_1()
-            .border_color(theme.separator)
-            .child(
-                div()
-                    .flex_1()
-                    .pt(px(SIDEBAR_TOP))
-                    .px(px(10.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .pl(px(6.))
-                            .pb(px(15.))
-                            .child(img("logo.png").size(px(30.)))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(19.))
-                                    .child("Nervi"),
-                            ),
-                    )
-                    .children(rows),
-            )
-            .child(
-                div()
-                    .px(px(18.))
-                    .pb(px(16.))
-                    .text_size(px(FOOTNOTE))
-                    .text_color(theme.secondary)
-                    .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
-            )
-            .into_any_element()
-    }
-
     fn page(&mut self, theme: Theme, dark: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let prefs = *cx.global::<Preferences>();
         let stored = stored(cx);
@@ -564,58 +464,36 @@ impl Render for SettingsWindow {
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
         }
-        let title = SharedString::from(self.section.title());
         let page = self.page(theme, dark, cx);
-        let sidebar = self.sidebar(theme, window, cx);
-        div()
-            .size_full()
-            .flex()
-            .flex_row()
-            .text_size(px(BODY))
-            .text_color(theme.text)
-            .on_key_down(cx.listener(Self::key_down))
-            .child(sidebar)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .bg(theme.window)
-                    .child(
-                        div()
-                            .flex_none()
-                            .h(px(SIDEBAR_TOP))
-                            .px(px(COLUMN_INSET))
-                            .flex()
-                            .items_center()
-                            .text_size(px(19.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            // One scroll position per page: a new page starts at its top.
-                            .id(ElementId::Name(
-                                format!("detail-{}", self.section.title()).into(),
-                            ))
-                            .flex_1()
-                            .min_h(px(0.))
-                            .overflow_y_scroll()
-                            .child(
-                                div()
-                                    .w_full()
-                                    .max_w(px(COLUMN))
-                                    .mx_auto()
-                                    .px(px(COLUMN_INSET))
-                                    .pb(px(COLUMN_INSET))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(GROUP_GAP))
-                                    .children(page),
-                            ),
-                    ),
-            )
+        let tabs = Section::ALL.map(|section| Tab {
+            section,
+            id: format!("section-{}", section.title()),
+            title: section.title(),
+            icon: section.glyph(),
+        });
+        Form {
+            name: "Nervi",
+            version: env!("CARGO_PKG_VERSION"),
+            focus: &self.focus,
+            tabs: &tabs,
+            selected: self.section,
+            window: theme.window,
+            sidebar: theme.sidebar,
+            separator: theme.separator,
+            text: theme.text,
+            secondary: theme.secondary,
+            accent: theme.accent,
+            on_accent: crate::panel::theme::on(theme.accent),
+            selection: theme.selection,
+        }
+        .render(
+            img("logo.png").size(px(30.)),
+            |path, color| controls::icon(path, 18., color).into_any_element(),
+            page,
+            Self::choose,
+            window,
+            cx,
+        )
+        .on_key_down(cx.listener(Self::key_down))
     }
 }

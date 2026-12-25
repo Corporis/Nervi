@@ -196,7 +196,7 @@ the mapper against every fixture.
 **Rule**: contested semantics have one answer. `permissiondenied` ≡
 `permissionrequest` (approval). `stopcancelled` ≡ `elicitation` ≡ your turn.
 `postcompact` → `"Context compacted — continuing"`. `posttoolusefailure` →
-`"{tool} failed"`; `stopfailure` → `"Turn failed"`. Supersede ghost →
+running, `"Failed: {tool}"` (2026-12-23); `stopfailure` → `"Turn failed"`. Supersede ghost →
 `"Session ended (superseded)"`. `cwdchanged`, `elicitationresult`,
 `taskcreated`/`taskcompleted`, `teammateidle` map to info. `SILENT_NOOP` is an
 explicit list of registered events that never paint a facet.
@@ -546,3 +546,29 @@ runs its own row Open and answers `POST /v1/focus/result {id, opened}`. The
 asker waits at most 4 s, because Cordis's own writes give up at 5 s and see
 only the status: 200 opened, 409 nobody could, 503 no opener attached, 404 no
 such job.
+
+## Notifications tell what stands (2026-12-23)
+
+The hub log held 60 iPhone notices from days of use, 20 of them "failure": a
+single tool call that failed counted as one while the agent went on. It is now
+ordinary running work; only `StopFailure` is a failure. Any other state is told once it has stood for 10 s
+(`notification::SETTLE`); the broadcaster wakes itself for that, since no
+change brings a frame. A job that ended is told at once: it is in one frame's
+`departed` only, and does not change its mind.
+
+"Away" no longer needs Nervi.app: the hub reads the lock and idle time itself
+(`nervi_platform::presence`) once no surface has reported for 30 s. Before
+that, a Mac with only the hub and Cordis running counted as away for good.
+
+## Permission prompts that need nobody (2026-12-24)
+
+Matched against the sessions' own transcripts, 206 notices of eleven days were:
+88 single failed commands (82 went on by themselves within 30 s), 97 turn
+ends (the person's next prompt followed nearly every one: real) and 19 asks. Of
+the asks, the command prompts came from sessions with permissions bypassed,
+where only Claude Code's check on dangerous removals still prompts. Left alone
+it refuses after 120 s and the agent goes on; seen in the transcripts, not in
+its documentation. `hook::approval` marks those `attention.deferrable`, and a
+prompt nobody has yet confirmed (`permission_prompt`, six seconds later) as
+well: no hook says that a prompt was answered, so a long command allowed at
+once looked like one still waiting. Both still paint the row orange.

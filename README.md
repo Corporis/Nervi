@@ -28,6 +28,7 @@ You start an agent, kick off a build, leave a training run going on another
 machine, and then you keep going back to look. Nervi turns all of it into one
 thin strip of colour in your menu bar. Blue is working, amber wants you, red
 failed, green is done. You look only when the colour tells you to.
+Click the ribbon to toggle the jobs panel. Right-click to open the task menu, including Settings.
 
 <p align="center">
   <img src="docs/media/jobs.gif" alt="Jobs arrive in the panel one after another" width="460" />

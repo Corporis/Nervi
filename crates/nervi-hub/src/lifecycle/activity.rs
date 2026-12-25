@@ -1,10 +1,11 @@
 //! Whether the person is at this machine, from what its desktop surface sees.
 //!
-//! A surface reports two OS facts — the screen is locked, and how long since
-//! the last keyboard or mouse input — with `PUT /v1/activity`. The hub alone
-//! turns them into "away" for each executor's own threshold
-//! (CLAUDE.md invariant 7). No report, or one gone stale, is away: with no
-//! desktop surface watching, nobody is known to be at the machine.
+//! Two OS facts: the screen is locked, and how long since the last keyboard or
+//! mouse input. A desktop surface reports them with `PUT /v1/activity`; while
+//! none does, the hub reads them itself where it can
+//! (`nervi_platform::presence`). The hub alone turns them into "away" for each
+//! executor's own threshold (CLAUDE.md invariant 7). Neither, or a report gone
+//! stale, is away: nobody is known to be at the machine.
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -13,6 +14,10 @@ use serde_json::{Value, json};
 /// A report older than this says nothing about now. The macOS surface
 /// reports every 15 seconds.
 pub const FRESH_FOR: Duration = Duration::from_secs(90);
+
+/// With no surface's report for this long — two it should have sent — the hub
+/// reads for itself.
+pub(crate) const SURFACE_SILENT: Duration = Duration::from_secs(30);
 
 /// One report, as the surface sent it.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]

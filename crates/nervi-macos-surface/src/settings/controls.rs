@@ -5,133 +5,30 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Toggled,
-    deferred, div, prelude::*, px, svg,
+    AnyElement, Context, Div, ElementId, Rgba, Role, SharedString, Stateful, Toggled, deferred,
+    div, prelude::*, px, svg,
 };
 
 use super::{SettingsWindow, theme::Theme};
 
-pub(super) const BODY: f32 = 13.;
-pub(super) const FOOTNOTE: f32 = 11.;
-const HEADER: f32 = 14.;
+use super::corporis_group::{CARD_RADIUS, ROW_INSET};
+pub(super) use super::corporis_group::{FOOTNOTE, Group, Tone};
 const ROW: f32 = 34.;
-const ROW_INSET: f32 = 12.;
-const CARD_RADIUS: f32 = 12.;
 const CONTROL: f32 = 22.;
 const CONTROL_RADIUS: f32 = 6.;
 const SWITCH: (f32, f32) = (32., 18.);
 const KNOB_INSET: f32 = 2.;
 const MENU_WIDTH: f32 = 180.;
 
-/// How a note under a card reads.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tone {
-    Secondary,
-    Danger,
-}
-
-/// A titled card of rows, the notes under it, and the buttons that act on
-/// all of it.
-#[derive(Default)]
-pub(super) struct Group {
-    pub(super) header: Option<SharedString>,
-    pub(super) rows: Vec<AnyElement>,
-    pub(super) notes: Vec<(SharedString, Tone)>,
-    pub(super) buttons: Vec<AnyElement>,
-}
-
 impl Group {
-    pub(super) fn new(header: &'static str) -> Self {
-        Self {
-            header: Some(header.into()),
-            ..Self::default()
-        }
-    }
-
-    pub(super) fn row(mut self, row: AnyElement) -> Self {
-        self.rows.push(row);
-        self
-    }
-
     pub(super) fn rows(mut self, rows: impl IntoIterator<Item = AnyElement>) -> Self {
         self.rows.extend(rows);
-        self
-    }
-
-    pub(super) fn note(mut self, text: impl Into<SharedString>) -> Self {
-        self.notes.push((text.into(), Tone::Secondary));
-        self
-    }
-
-    pub(super) fn tone_note(mut self, text: impl Into<SharedString>, tone: Tone) -> Self {
-        self.notes.push((text.into(), tone));
         self
     }
 
     pub(super) fn button(mut self, button: AnyElement) -> Self {
         self.buttons.push(button);
         self
-    }
-
-    pub(super) fn render(self, theme: Theme) -> AnyElement {
-        let count = self.rows.len();
-        let card = (count > 0).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .rounded(px(CARD_RADIUS))
-                .bg(theme.card)
-                .border_1()
-                .border_color(fade(theme.separator, 0.6))
-                .children(self.rows.into_iter().enumerate().map(|(index, row)| {
-                    div().child(row).when(index + 1 < count, |line| {
-                        line.child(div().mx(px(ROW_INSET)).h(px(1.)).bg(theme.separator))
-                    })
-                }))
-        });
-        div()
-            .flex()
-            .flex_col()
-            .children(self.header.map(|header| {
-                div()
-                    .pb(px(8.))
-                    .text_size(px(HEADER))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.text)
-                    .child(header)
-            }))
-            .children(card)
-            .when(!self.buttons.is_empty(), |group| {
-                group.child(
-                    div()
-                        .pt(px(8.))
-                        .flex()
-                        .flex_row()
-                        .justify_end()
-                        .gap(px(8.))
-                        .children(self.buttons),
-                )
-            })
-            .children(self.notes.into_iter().map(|(text, tone)| {
-                div()
-                    .pt(px(6.))
-                    .px(px(ROW_INSET))
-                    .text_size(px(FOOTNOTE))
-                    .text_color(match tone {
-                        Tone::Secondary => theme.secondary,
-                        Tone::Danger => theme.danger,
-                    })
-                    .child(text)
-            }))
-            .into_any_element()
-    }
-}
-
-/// `color` at `alpha` of its own opacity.
-pub(super) fn fade(color: Rgba, alpha: f32) -> Rgba {
-    Rgba {
-        a: color.a * alpha,
-        ..color
     }
 }
 

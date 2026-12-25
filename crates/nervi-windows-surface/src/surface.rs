@@ -1,3 +1,4 @@
+use crate::settings::corporis_window::{Slot, open_window};
 use crate::{
     app,
     panel::{self, Panel},
@@ -10,9 +11,7 @@ use crate::{
     tray_menu::TrayMenu,
 };
 use async_channel::Sender;
-use gpui::{
-    App, Bounds, QuitMode, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
-};
+use gpui::{App, Bounds, QuitMode, Window, WindowBounds, WindowOptions, prelude::*, px, size};
 use nervi_surface_core::{
     locate::{FileProbe, HubLocator},
     store::{JobsStore, Notifications},
@@ -22,7 +21,7 @@ use nervi_windows_surface::{
     flyout::anchor,
     platform::{aumid, autostart, instance},
 };
-use std::{path::PathBuf, time::Instant};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Instant};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 pub(crate) enum Event {
@@ -43,6 +42,12 @@ pub(crate) fn reduced_motion() -> bool {
         .is_ok_and(|enabled| !enabled)
 }
 
+/// The panel, and the job to show in it once it has opened.
+struct Shown {
+    window: Slot<Panel>,
+    reveal: Option<String>,
+}
+
 struct Surface {
     store: JobsStore,
     tray: TrayIcon,
@@ -50,14 +55,22 @@ struct Surface {
     frame: Option<gpui::Task<()>>,
     visible: bool,
     tooltip: String,
-    menu: Option<WindowHandle<TrayMenu>>,
-    panel: Option<WindowHandle<Panel>>,
+    // Shared with the requests that open them, which record the window.
+    menu: Rc<RefCell<Slot<TrayMenu>>>,
+    panel: Rc<RefCell<Shown>>,
     commands: Sender<Event>,
 }
 
 impl Surface {
     fn show(&mut self, toggle: bool, cx: &mut App) {
-        if let Some(panel) = self.panel {
+        if matches!(self.panel.borrow().window, Slot::Opening(_)) {
+            if toggle {
+                self.panel.borrow_mut().window = Slot::Empty;
+            }
+            return;
+        }
+        let panel = self.panel.borrow().window.window();
+        if let Some(panel) = panel {
             if panel
                 .update(cx, |_, w, _| {
                     if toggle {
@@ -79,12 +92,40 @@ impl Surface {
         };
         let panel_size = (prefs.panel_width, height);
         let options = self.popup_options(panel_size, cx);
-        match cx.open_window(options, |window, cx| {
+        let snapshot = self.store.snapshot();
+        let build = move |window: &mut Window, cx: &mut App| {
             window.set_window_title(panel::PANEL_TITLE);
-            cx.new(|cx| Panel::new(self.store.snapshot(), window, cx))
-        }) {
-            Ok(panel) => self.panel = Some(panel),
-            Err(error) => eprintln!("Opening Nervi panel: {error}"),
+            cx.new(|cx| Panel::new(snapshot, window, cx))
+        };
+        let shown = self.panel.clone();
+        let opening = open_window(options, cx, build, move |opened, cx| {
+            let reveal = shown.borrow_mut().reveal.take();
+            match opened {
+                Ok(panel) => {
+                    shown.borrow_mut().window = Slot::Open(panel);
+                    if let Some(id) = reveal {
+                        let _ = panel.update(cx, |p, _, cx| p.reveal(&id, cx));
+                    }
+                }
+                Err(error) => {
+                    shown.borrow_mut().window = Slot::Empty;
+                    eprintln!("Opening Nervi panel: {error}");
+                }
+            }
+        });
+        *self.panel.borrow_mut() = Shown {
+            window: Slot::Opening(opening),
+            reveal: None,
+        };
+    }
+
+    /// Show the row of `id`, now or once the panel has opened.
+    fn reveal(&self, id: String, cx: &mut App) {
+        let panel = self.panel.borrow().window.window();
+        if let Some(panel) = panel {
+            let _ = panel.update(cx, |p, _, cx| p.reveal(&id, cx));
+        } else if matches!(self.panel.borrow().window, Slot::Opening(_)) {
+            self.panel.borrow_mut().reveal = Some(id);
         }
     }
 
@@ -94,9 +135,8 @@ impl Surface {
             self.show(false, cx);
             return;
         };
-        let open = self
-            .panel
-            .is_some_and(|handle| handle.update(cx, |_, _, _| ()).is_ok());
+        let panel = self.panel.borrow().window.window();
+        let open = panel.is_some_and(|handle| handle.update(cx, |_, _, _| ()).is_ok());
         let action =
             panel::perform_row_action(job, nervi_surface_core::action::RowAction::Open, cx);
         let commands = self.commands.clone();
@@ -147,20 +187,34 @@ impl Surface {
     }
 
     fn show_menu(&mut self, cx: &mut App) {
-        if let Some(menu) = self.menu.take()
-            && menu
-                .update(cx, |_, window, _| window.remove_window())
-                .is_ok()
-        {
-            return;
+        match self.menu.replace(Slot::Empty) {
+            // Dropped, the request opens nothing.
+            Slot::Opening(_) => return,
+            Slot::Open(menu)
+                if menu
+                    .update(cx, |_, window, _| window.remove_window())
+                    .is_ok() =>
+            {
+                return;
+            }
+            _ => {}
         }
         let options = self.popup_options(crate::tray_menu::SIZE, cx);
         let title = headline(&self.tooltip);
-        self.menu = cx
-            .open_window(options, move |window, cx| {
-                cx.new(|cx| TrayMenu::new(title, window, cx))
-            })
-            .ok();
+        let menu = self.menu.clone();
+        let opening = open_window(
+            options,
+            cx,
+            move |window, cx| cx.new(|cx| TrayMenu::new(title, window, cx)),
+            move |opened, _| {
+                let slot = opened.map(Slot::Open).unwrap_or_else(|error| {
+                    eprintln!("Opening Nervi menu: {error}");
+                    Slot::Empty
+                });
+                menu.replace(slot);
+            },
+        );
+        self.menu.replace(Slot::Opening(opening));
     }
 
     fn paint_ribbon(&mut self, cx: &mut App, refresh: bool) {
@@ -201,7 +255,8 @@ impl Surface {
             Instant::now(),
         );
         if text != self.tooltip && self.tray.set_tooltip(Some(&text)).is_ok() {
-            if let Some(menu) = self.menu {
+            let menu = self.menu.borrow().window();
+            if let Some(menu) = menu {
                 let _ = menu.update(cx, |menu, _, cx| menu.update_headline(headline(&text), cx));
             }
             self.tooltip = text;
@@ -241,7 +296,8 @@ impl Surface {
                 .is_ok();
             self.store.notification_result(event.id, delivered);
         }
-        if let Some(panel) = self.panel {
+        let panel = self.panel.borrow().window.window();
+        if let Some(panel) = panel {
             let _ = panel.update(cx, |p, _, cx| p.replace_snapshot(snapshot, cx));
         }
     }
@@ -373,8 +429,11 @@ pub fn run() {
                 frame: None,
                 visible: true,
                 tooltip: String::new(),
-                menu: None,
-                panel: None,
+                menu: Rc::new(RefCell::new(Slot::Empty)),
+                panel: Rc::new(RefCell::new(Shown {
+                    window: Slot::Empty,
+                    reveal: None,
+                })),
                 commands,
             };
             cx.spawn(async move |cx| {
@@ -396,9 +455,7 @@ pub fn run() {
                             if show {
                                 surface.show(false, cx);
                             }
-                            if let Some(panel) = surface.panel {
-                                let _ = panel.update(cx, |p, _, cx| p.reveal(&id, cx));
-                            }
+                            surface.reveal(id, cx);
                         }
                     });
                 }

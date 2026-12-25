@@ -644,3 +644,27 @@ async fn test_opening_for_others_needs_a_known_job_and_an_opener() {
         StatusCode::SERVICE_UNAVAILABLE
     );
 }
+
+/// A state that stands is told although nothing else changes: the hub wakes
+/// itself for it, once it has settled and not before.
+#[tokio::test]
+async fn test_a_standing_ask_is_told_with_no_further_change() {
+    use nervi_hub::notification::SETTLE;
+    let runtime = runtime();
+    let address = serve(&runtime).await;
+    let mut stream =
+        SseClient::connect(address, "?surface=cordis&instanceId=c&notifications=true").await;
+    let ask = json!({ "attention": { "level": "required", "reason": "approval" } });
+    snapshot(&runtime, vec![job("a1", ask)]).await;
+    let asked = std::time::Instant::now();
+    for frame in stream.frames_until_quiet().await {
+        assert_eq!(frame["notifications"], json!([]), "not settled yet");
+    }
+
+    let told = stream
+        .try_frame(SETTLE + FRAME_WAIT)
+        .await
+        .expect("the hub must wake itself for a settled state");
+    assert_eq!(told["notifications"][0]["jobId"], "a1");
+    assert!(asked.elapsed() + Duration::from_secs(1) >= SETTLE);
+}

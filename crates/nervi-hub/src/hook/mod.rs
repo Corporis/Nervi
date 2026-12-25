@@ -12,6 +12,7 @@ use crate::clock::Clock;
 use crate::model::Job;
 use crate::state::JobStore;
 
+pub(crate) mod approval;
 pub(crate) mod build;
 mod map;
 mod payload;
@@ -166,8 +167,13 @@ pub fn apply(
         return 0;
     }
     let mut jobs = jobs_from_event(producer, payload, store.clock(), slots);
-    if jobs.is_empty() {
+    // The session's own job is the last.
+    let Some(job) = jobs.last_mut() else {
         return 0;
+    };
+    if producer == Producer::Claude {
+        let stored = store.live_job(&job.id);
+        approval::weigh(&event_name(payload), payload, stored, job);
     }
     let incoming = jobs.iter().find(|job| !job.is_ended()).map(|job| {
         let workspace = job
